@@ -39,12 +39,12 @@ internal class LinkedCuesMatroskaExtractor private constructor(
         }
         if (result != Extractor.RESULT_SEEK) return result
 
-        if (playbackPosition == C.INDEX_UNSET.toLong()) {
-            playbackPosition = input.position
-        }
-        if (matroska.isResolved) {
+        val hasPlaybackPosition = playbackPosition != C.INDEX_UNSET.toLong()
+        if (matroska.isResolved && hasPlaybackPosition) {
             seekPosition.position = playbackPosition
+            playbackPosition = C.INDEX_UNSET.toLong()
         } else if (matroska.isFollowingLink) {
+            if (!hasPlaybackPosition) playbackPosition = input.position
             if (input.length in 0..seekPosition.position) return resumeWithoutCues(seekPosition)
             isAtLink = true
         }
