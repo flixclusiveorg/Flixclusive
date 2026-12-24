@@ -20,6 +20,7 @@ import androidx.media3.extractor.text.SubtitleParser
 import com.flixclusive.core.presentation.player.model.track.PlayerServer
 import com.flixclusive.core.presentation.player.model.track.PlayerSubtitle
 import com.flixclusive.core.presentation.player.model.track.TrackSource
+import com.flixclusive.core.presentation.player.renderer.ReparsingSubtitleExtractor
 import com.flixclusive.core.presentation.player.renderer.UnknownSubtitlesExtractor
 import com.flixclusive.core.presentation.player.util.MimeTypeParser
 import com.flixclusive.core.presentation.player.util.MimeTypeParser.toMimeType
@@ -110,7 +111,9 @@ class MediaSourceManager(
         val extractorsFactory = ExtractorsFactory {
             arrayOf(
                 if (isSupported) {
-                    SubtitleExtractor(subtitleParserFactory.create(format), null)
+                    ReparsingSubtitleExtractor {
+                        SubtitleExtractor(subtitleParserFactory.create(format), null)
+                    }
                 } else {
                     UnknownSubtitlesExtractor(format)
                 }
