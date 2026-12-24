@@ -12,6 +12,8 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.flixclusive.core.presentation.player.extractor.MkvLayout
+import com.flixclusive.core.presentation.player.extractor.SyntheticMkv
 import com.flixclusive.core.presentation.player.model.CueWithTiming
 import com.flixclusive.core.presentation.player.model.track.PlayerServer
 import com.flixclusive.core.presentation.player.model.track.PlayerSubtitle
@@ -58,6 +60,12 @@ class MediaSourceManagerTest {
                 val path = request.path.orEmpty()
                 if (path == "/video.wav") return MockResponse().setBody(Buffer().write(silentWav(seconds = 10)))
 
+                if (path == "/video.mkv") {
+                    return MockResponse().setBody(
+                        Buffer().write(SyntheticMkv.create(MkvLayout.LINKED_CUES, seconds = 60))
+                    )
+                }
+
                 requestedSubtitles += path
                 return MockResponse().setBody("WEBVTT\n\n00:00.000 --> 00:10.000\n$path\n")
             }
@@ -97,7 +105,25 @@ class MediaSourceManagerTest {
         awaitCues("/1.vtt")
     }
 
-    private fun prepare() = onMain {
+    @Test
+    fun mkvWithLinkedCuesSeeksToTheRequestedPosition() {
+        prepare(video = "/video.mkv")
+        expectThat(ready.await(10, TimeUnit.SECONDS)).isTrue()
+
+        var isSeekable = false
+        var position = 0L
+        onMain {
+            isSeekable = player.isCurrentMediaItemSeekable
+            player.seekTo(40_000)
+        }
+        SystemClock.sleep(1_000)
+        onMain { position = player.currentPosition }
+
+        expectThat(isSeekable).isTrue()
+        expectThat(position).isEqualTo(40_000)
+    }
+
+    private fun prepare(video: String = "/video.wav") = onMain {
         player = ExoPlayer.Builder(instrumentation.targetContext).build()
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
@@ -121,7 +147,7 @@ class MediaSourceManagerTest {
             MediaSourceManager(HttpDataSources(), CustomSubtitleParserFactory(cues)).createMediaSource(
                 server = PlayerServer(
                     label = "Video",
-                    url = server.url("/video.wav").toString(),
+                    url = server.url(video).toString(),
                     headers = null,
                     source = TrackSource.REMOTE,
                     isDead = false,

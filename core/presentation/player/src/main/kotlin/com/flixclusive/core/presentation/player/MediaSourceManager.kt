@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.source.loadWhenSelected
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.text.SubtitleExtractor
 import androidx.media3.extractor.text.SubtitleParser
+import com.flixclusive.core.presentation.player.extractor.StreamExtractorsFactory
 import com.flixclusive.core.presentation.player.model.track.PlayerServer
 import com.flixclusive.core.presentation.player.model.track.PlayerSubtitle
 import com.flixclusive.core.presentation.player.model.track.TrackSource
@@ -50,7 +51,9 @@ class MediaSourceManager(
         // ProgressiveMediaSource on the local data source, which is the one that can actually
         // open content:// (dataSourceFactory.remote is OkHttp-backed and cannot).
         if (server.source != TrackSource.REMOTE) {
-            return ProgressiveMediaSource.Factory(dataSourceFactory.local).createMediaSource(mediaItem)
+            return ProgressiveMediaSource
+                .Factory(dataSourceFactory.local, StreamExtractorsFactory())
+                .createMediaSource(mediaItem)
         }
 
         val remoteDataSourceFactory = dataSourceFactory.remote
@@ -65,7 +68,9 @@ class MediaSourceManager(
             }
 
             else -> {
-                ProgressiveMediaSource.Factory(remoteDataSourceFactory).createMediaSource(mediaItem)
+                ProgressiveMediaSource
+                    .Factory(remoteDataSourceFactory, StreamExtractorsFactory())
+                    .createMediaSource(mediaItem)
             }
         }
     }
