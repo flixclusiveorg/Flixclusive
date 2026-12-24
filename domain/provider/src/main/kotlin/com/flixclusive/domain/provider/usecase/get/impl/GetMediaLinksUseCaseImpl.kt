@@ -57,7 +57,11 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
             seasonNumber = episode?.season
         )
 
-        val expiredUrls = existingCache?.streams.orEmpty().filter { it.isExpired }.map { it.url }
+        val expiredUrls = existingCache
+            ?.streams
+            .orEmpty()
+            .filter { it.isExpired }
+            .map { it.url }
         if (expiredUrls.isNotEmpty()) {
             mediaLinksRepository.deleteLinks(expiredUrls, userId)
         }

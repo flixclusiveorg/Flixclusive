@@ -281,7 +281,11 @@ class MediaTransferEngineImplTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     requestCount++
-                    val start = request.getHeader("Range")!!.removePrefix("bytes=").substringBefore("-").toInt()
+                    val start = request
+                        .getHeader("Range")!!
+                        .removePrefix("bytes=")
+                        .substringBefore("-")
+                        .toInt()
                     val end = if (requestCount <= 3) start + bytesPerTruncatedAttempt else total
                     return MockResponse()
                         .setResponseCode(206)
