@@ -6,12 +6,14 @@ import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.loadWhenSelected
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.text.SubtitleExtractor
 import androidx.media3.extractor.text.SubtitleParser
@@ -104,18 +106,32 @@ class MediaSourceManager(
             .setId(subtitleMediaItem.id)
             .build()
 
+        val isSupported = subtitleParserFactory.supportsFormat(format)
         val extractorsFactory = ExtractorsFactory {
             arrayOf(
-                if (subtitleParserFactory.supportsFormat(format)) {
-                    SubtitleExtractor(subtitleParserFactory.create(format), format)
+                if (isSupported) {
+                    SubtitleExtractor(subtitleParserFactory.create(format), null)
                 } else {
                     UnknownSubtitlesExtractor(format)
                 }
             )
         }
 
+        val trackFormat = format
+            .buildUpon()
+            .setCodecs(format.sampleMimeType)
+            .apply {
+                if (isSupported) {
+                    setSampleMimeType(MimeTypes.APPLICATION_MEDIA3_CUES)
+                    setCueReplacementBehavior(subtitleParserFactory.getCueReplacementBehavior(format))
+                } else {
+                    setSampleMimeType(MimeTypes.TEXT_UNKNOWN)
+                }
+            }.build()
+
         return ProgressiveMediaSource
             .Factory(dataSourceFactory, extractorsFactory)
+            .loadWhenSelected(trackFormat)
             .createMediaSource(MediaItem.fromUri(subtitleMediaItem.uri))
     }
 }
