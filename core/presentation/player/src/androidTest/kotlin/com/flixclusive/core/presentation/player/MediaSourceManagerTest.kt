@@ -110,7 +110,10 @@ class MediaSourceManagerTest {
                 }
 
                 override fun onCues(cueGroup: CueGroup) {
-                    shownCue = cueGroup.cues.firstOrNull()?.text?.toString()
+                    shownCue = cueGroup.cues
+                        .firstOrNull()
+                        ?.text
+                        ?.toString()
                 }
             }
         )
