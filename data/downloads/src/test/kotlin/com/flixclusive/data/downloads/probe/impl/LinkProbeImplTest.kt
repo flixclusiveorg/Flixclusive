@@ -79,6 +79,14 @@ class LinkProbeImplTest {
         }
 
     @Test
+    fun `probe should return unreachable result for a link that is not http`() =
+        runTest(testDispatcher) {
+            val result = linkProbe.probe("magnet:?xt=urn:btih:abc")
+
+            expectThat(result.isReachable).isFalse()
+        }
+
+    @Test
     fun `probe should detect HLS via a mpegurl content type even without the m3u8 extension`() =
         runTest(testDispatcher) {
             server.enqueue(

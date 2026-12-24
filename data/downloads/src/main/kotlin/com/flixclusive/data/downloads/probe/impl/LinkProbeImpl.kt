@@ -31,9 +31,9 @@ internal class LinkProbeImpl @Inject constructor(
         url: String,
         headers: Map<String, String>,
     ): LinkProbeResult {
-        val request = okRequest(url, headers)
-
         return try {
+            val request = okRequest(url, headers)
+
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return UNREACHABLE_RESULT
 
