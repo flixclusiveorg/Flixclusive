@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
@@ -57,16 +58,23 @@ internal class LoadProviderUseCaseImpl @Inject constructor(
     override fun invoke(installedProvider: InstalledProvider): Flow<ProviderResult> =
         flow {
             val userId = userSessionDataStore.currentUserId.filterNotNull().first()
+            var readError: IOException? = null
             val metadata = providerRepository
                 .getProvider(installedProvider.id, userId)
                 ?.metadata
-                ?: getMetadataFromFile(installedProvider)
+                ?: try {
+                    getMetadataFromFile(installedProvider)
+                } catch (e: IOException) {
+                    errorLog(e)
+                    readError = e
+                    null
+                }
 
             if (metadata == null) {
                 emit(
                     ProviderResult.Failure(
                         provider = createMissingMetadata(installedProvider),
-                        error = IllegalStateException(
+                        error = readError ?: IllegalStateException(
                             context.getString(R.string.missing_metadata, installedProvider.id)
                         ),
                     ),
