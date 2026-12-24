@@ -108,6 +108,26 @@ class ResolveDownloadableStreamUseCaseImplTest {
         }
 
     @Test
+    fun `invoke should skip links that are not http without marking them dead`() =
+        runTest {
+            val magnet = stream("1080p", url = "magnet:?xt=urn:btih:abc")
+            val http = stream("720p", url = "HTTPS://example.com/720p")
+            coEvery { mediaLinksRepository.getLinks(ownerId, mediaId, null, null) } returns linksWith(magnet, http)
+            coEvery { linkProbe.probe(any(), any()) } returns
+                LinkProbeResult(isReachable = false, contentLength = null, bytesPerSecond = null)
+            coEvery { linkProbe.probe(http.url, any()) } returns
+                LinkProbeResult(isReachable = true, contentLength = null, bytesPerSecond = 200)
+
+            val result = useCase(ownerId, mediaId, null, null)
+
+            expectThat(result)
+                .isA<Async.Success<RankedDownloadCandidate>>()
+                .get { data.stream.url }
+                .isEqualTo(http.url)
+            coVerify(exactly = 0) { mediaLinksRepository.setLinkStatus(magnet.url, any(), any()) }
+        }
+
+    @Test
     fun `invoke should return the best ranked reachable stream`() =
         runTest {
             val best = stream("1080p")
