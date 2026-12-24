@@ -55,7 +55,7 @@ class MediaDetailsFormatterUtilTest {
             60 to "1h",
             61 to "1h 1m",
             59 to "59m",
-            -10 to "No runtime"
+            -10 to null
         )
 
         for ((input, expected) in testCases) {
@@ -67,7 +67,7 @@ class MediaDetailsFormatterUtilTest {
     @Test
     fun formatAsRating() {
         val testCases = listOf(
-            0.0 to "No ratings",
+            0.0 to null,
             3.0 to "3.0",
             4.25 to "4.25",
             4.2 to "4.2",
