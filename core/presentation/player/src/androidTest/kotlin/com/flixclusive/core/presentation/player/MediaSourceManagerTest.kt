@@ -1,5 +1,6 @@
 package com.flixclusive.core.presentation.player
 
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -29,6 +30,7 @@ import org.junit.runner.RunWith
 import strikt.api.expectThat
 import strikt.assertions.containsExactly
 import strikt.assertions.isEmpty
+import strikt.assertions.isEqualTo
 import strikt.assertions.isTrue
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -43,7 +45,10 @@ class MediaSourceManagerTest {
     private val server = MockWebServer()
     private val requestedSubtitles = CopyOnWriteArrayList<String>()
     private val ready = CountDownLatch(1)
-    private val subtitleShown = CountDownLatch(1)
+    private val cues = RecordedCues()
+
+    @Volatile
+    private var shownCue: String? = null
     private lateinit var player: ExoPlayer
 
     @Before
@@ -68,59 +73,87 @@ class MediaSourceManagerTest {
 
     @Test
     fun onlyTheSelectedSubtitleIsLoaded() {
-        onMain {
-            player = ExoPlayer.Builder(instrumentation.targetContext).build()
-            player.trackSelectionParameters = player.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                .build()
-            player.addListener(
-                object : Player.Listener {
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_READY) ready.countDown()
-                    }
-
-                    override fun onCues(cueGroup: CueGroup) {
-                        if (cueGroup.cues.any { it.text.toString() == "/1.vtt" }) subtitleShown.countDown()
-                    }
-                }
-            )
-            player.setMediaSource(
-                MediaSourceManager(HttpDataSources(), CustomSubtitleParserFactory(NoCues)).createMediaSource(
-                    server = PlayerServer(
-                        label = "Video",
-                        url = server.url("/video.wav").toString(),
-                        headers = null,
-                        source = TrackSource.REMOTE,
-                        isDead = false,
-                    ),
-                    subtitles = List(3) {
-                        PlayerSubtitle(
-                            label = "Subtitle $it",
-                            url = server.url("/$it.vtt").toString(),
-                            source = TrackSource.REMOTE,
-                            isDead = false,
-                        )
-                    },
-                )
-            )
-            player.prepare()
-        }
+        prepare()
 
         expectThat(ready.await(10, TimeUnit.SECONDS)).isTrue()
         expectThat(requestedSubtitles).isEmpty()
 
-        onMain {
-            val subtitles = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
-            player.trackSelectionParameters = player.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .setOverrideForType(TrackSelectionOverride(subtitles[1].mediaTrackGroup, 0))
-                .build()
+        select(1)
+
+        awaitCues("/1.vtt")
+        expectThat(requestedSubtitles).containsExactly("/1.vtt")
+    }
+
+    @Test
+    fun cuesAreProvidedAgainWhenASubtitleIsReselected() {
+        prepare()
+        expectThat(ready.await(10, TimeUnit.SECONDS)).isTrue()
+
+        select(1)
+        awaitCues("/1.vtt")
+        select(2)
+        awaitCues("/2.vtt")
+        select(1)
+        awaitCues("/1.vtt")
+    }
+
+    private fun prepare() = onMain {
+        player = ExoPlayer.Builder(instrumentation.targetContext).build()
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+        player.addListener(
+            object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY) ready.countDown()
+                }
+
+                override fun onCues(cueGroup: CueGroup) {
+                    shownCue = cueGroup.cues.firstOrNull()?.text?.toString()
+                }
+            }
+        )
+        player.setMediaSource(
+            MediaSourceManager(HttpDataSources(), CustomSubtitleParserFactory(cues)).createMediaSource(
+                server = PlayerServer(
+                    label = "Video",
+                    url = server.url("/video.wav").toString(),
+                    headers = null,
+                    source = TrackSource.REMOTE,
+                    isDead = false,
+                ),
+                subtitles = List(3) {
+                    PlayerSubtitle(
+                        label = "Subtitle $it",
+                        url = server.url("/$it.vtt").toString(),
+                        source = TrackSource.REMOTE,
+                        isDead = false,
+                    )
+                },
+            )
+        )
+        player.prepare()
+    }
+
+    private fun select(index: Int) = onMain {
+        cues.clearCues()
+        val subtitles = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(subtitles[index].mediaTrackGroup, 0))
+            .build()
+    }
+
+    private fun awaitCues(text: String) {
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (SystemClock.elapsedRealtime() < deadline && (shownCue != text || cues.provided != listOf(text))) {
+            SystemClock.sleep(50)
         }
 
-        expectThat(subtitleShown.await(10, TimeUnit.SECONDS)).isTrue()
-        expectThat(requestedSubtitles).containsExactly("/1.vtt")
+        expectThat(shownCue).isEqualTo(text)
+        expectThat(cues.provided.toList()).containsExactly(text)
     }
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
@@ -153,9 +186,13 @@ class MediaSourceManagerTest {
         override fun setRequestProperties(properties: Map<String, String>) = Unit
     }
 
-    private object NoCues : CuesProvider {
-        override fun addCue(cue: CueWithTiming) = Unit
+    private class RecordedCues : CuesProvider {
+        val provided = CopyOnWriteArrayList<String>()
 
-        override fun clearCues() = Unit
+        override fun addCue(cue: CueWithTiming) {
+            provided += cue.cue
+        }
+
+        override fun clearCues() = provided.clear()
     }
 }
