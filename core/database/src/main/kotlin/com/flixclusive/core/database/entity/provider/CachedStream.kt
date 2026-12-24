@@ -40,4 +40,6 @@ data class CachedStream(
     val isThirdPartyGateway: Boolean = false,
     val thirdPartyGatewayName: String? = null,
     val thirdPartyGatewayLogo: String? = null,
-) : CachedMediaLink
+) : CachedMediaLink {
+    val isExpired: Boolean get() = expiresOn != null && expiresOn <= System.currentTimeMillis()
+}

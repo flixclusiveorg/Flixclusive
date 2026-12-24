@@ -33,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.Date
 import javax.inject.Inject
 
@@ -112,7 +113,13 @@ internal class InitializeProvidersUseCaseImpl @Inject constructor(
                 return@forEach
             }
 
-            val updaterJson = fromJson<List<ProviderMetadata>>(updaterFile.reader())
+            val updaterJson = try {
+                fromJson<List<ProviderMetadata>>(updaterFile.reader())
+            } catch (e: IOException) {
+                errorLog("Couldn't read ${updaterFile.path}. Is \"All files access\" allowed?")
+                errorLog(e)
+                return@forEach
+            }
             val repository = updaterJson
                 .firstOrNull()
                 ?.repositoryUrl

@@ -135,7 +135,9 @@ internal fun SearchBarInput(
     LaunchedEffect(searchQuery) {
         snapshotFlow { searchQuery() }
             .collect {
-                textFieldValue = it.toTextFieldValue()
+                if (it != textFieldValue.text) {
+                    textFieldValue = it.toTextFieldValue()
+                }
             }
     }
 

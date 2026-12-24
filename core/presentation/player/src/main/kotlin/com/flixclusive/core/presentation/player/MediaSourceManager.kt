@@ -6,18 +6,22 @@ import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.loadWhenSelected
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.text.SubtitleExtractor
 import androidx.media3.extractor.text.SubtitleParser
+import com.flixclusive.core.presentation.player.extractor.StreamExtractorsFactory
 import com.flixclusive.core.presentation.player.model.track.PlayerServer
 import com.flixclusive.core.presentation.player.model.track.PlayerSubtitle
 import com.flixclusive.core.presentation.player.model.track.TrackSource
+import com.flixclusive.core.presentation.player.renderer.ReparsingSubtitleExtractor
 import com.flixclusive.core.presentation.player.renderer.UnknownSubtitlesExtractor
 import com.flixclusive.core.presentation.player.util.MimeTypeParser
 import com.flixclusive.core.presentation.player.util.MimeTypeParser.toMimeType
@@ -47,7 +51,9 @@ class MediaSourceManager(
         // ProgressiveMediaSource on the local data source, which is the one that can actually
         // open content:// (dataSourceFactory.remote is OkHttp-backed and cannot).
         if (server.source != TrackSource.REMOTE) {
-            return ProgressiveMediaSource.Factory(dataSourceFactory.local).createMediaSource(mediaItem)
+            return ProgressiveMediaSource
+                .Factory(dataSourceFactory.local, StreamExtractorsFactory())
+                .createMediaSource(mediaItem)
         }
 
         val remoteDataSourceFactory = dataSourceFactory.remote
@@ -62,7 +68,9 @@ class MediaSourceManager(
             }
 
             else -> {
-                ProgressiveMediaSource.Factory(remoteDataSourceFactory).createMediaSource(mediaItem)
+                ProgressiveMediaSource
+                    .Factory(remoteDataSourceFactory, StreamExtractorsFactory())
+                    .createMediaSource(mediaItem)
             }
         }
     }
@@ -104,18 +112,34 @@ class MediaSourceManager(
             .setId(subtitleMediaItem.id)
             .build()
 
+        val isSupported = subtitleParserFactory.supportsFormat(format)
         val extractorsFactory = ExtractorsFactory {
             arrayOf(
-                if (subtitleParserFactory.supportsFormat(format)) {
-                    SubtitleExtractor(subtitleParserFactory.create(format), format)
+                if (isSupported) {
+                    ReparsingSubtitleExtractor {
+                        SubtitleExtractor(subtitleParserFactory.create(format), null)
+                    }
                 } else {
                     UnknownSubtitlesExtractor(format)
                 }
             )
         }
 
+        val trackFormat = format
+            .buildUpon()
+            .setCodecs(format.sampleMimeType)
+            .apply {
+                if (isSupported) {
+                    setSampleMimeType(MimeTypes.APPLICATION_MEDIA3_CUES)
+                    setCueReplacementBehavior(subtitleParserFactory.getCueReplacementBehavior(format))
+                } else {
+                    setSampleMimeType(MimeTypes.TEXT_UNKNOWN)
+                }
+            }.build()
+
         return ProgressiveMediaSource
             .Factory(dataSourceFactory, extractorsFactory)
+            .loadWhenSelected(trackFormat)
             .createMediaSource(MediaItem.fromUri(subtitleMediaItem.uri))
     }
 }

@@ -19,7 +19,7 @@ sealed interface CachedMediaLink {
     val isValid: Boolean
         get() {
             return when (this) {
-                is CachedStream -> !isDead && (expiresOn == null || expiresOn > System.currentTimeMillis())
+                is CachedStream -> !isDead && !isExpired
                 is CachedSubtitle -> !isDead
             }
         }

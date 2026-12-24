@@ -1,7 +1,6 @@
 package com.flixclusive.core.presentation.common.util
 
 import android.content.Context
-import com.flixclusive.core.presentation.common.R
 import com.flixclusive.core.presentation.common.util.MediaDetailsFormatterUtil.formatAsRating
 import com.flixclusive.core.presentation.common.util.MediaDetailsFormatterUtil.formatAsRuntime
 import io.mockk.every
@@ -19,8 +18,6 @@ class MediaDetailsFormatterUtilTest {
     @Before
     fun setUp() {
         context = mockk {
-            every { getString(R.string.no_runtime, *anyVararg<Any>()) } returns "No runtime"
-            every { getString(R.string.no_ratings, *anyVararg<Any>()) } returns "No ratings"
             every {
                 resources.getQuantityString(
                     LocaleR.plurals.season_runtime,
@@ -51,27 +48,26 @@ class MediaDetailsFormatterUtilTest {
     @Test
     fun formatAsRuntime() {
         val testCases = listOf(
-            0 to "No runtime",
+            0 to null,
             45 to "45m",
             120 to "2h",
             135 to "2h 15m",
             60 to "1h",
             61 to "1h 1m",
             59 to "59m",
-            -10 to "No runtime"
+            -10 to null
         )
 
         for ((input, expected) in testCases) {
             val result = input.formatAsRuntime()
-            expectThat(result.asString(context))
-                .isEqualTo(expected)
+            expectThat(result).isEqualTo(expected)
         }
     }
 
     @Test
     fun formatAsRating() {
         val testCases = listOf(
-            0.0 to "No ratings",
+            0.0 to null,
             3.0 to "3.0",
             4.25 to "4.25",
             4.2 to "4.2",
@@ -82,8 +78,7 @@ class MediaDetailsFormatterUtilTest {
 
         for ((input, expected) in testCases) {
             val result = input.formatAsRating()
-            expectThat(result.asString(context))
-                .isEqualTo(expected)
+            expectThat(result).isEqualTo(expected)
         }
     }
 }

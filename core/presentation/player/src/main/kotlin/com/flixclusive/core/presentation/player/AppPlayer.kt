@@ -308,10 +308,13 @@ class AppPlayer(
         exoPlayer?.playWhenReady = value
     }
 
+    @Synchronized
     override fun addCue(cue: CueWithTiming) {
-        currentCuesWithTiming.add(cue)
+        val index = currentCuesWithTiming.binarySearchBy(cue.startTimeMs) { it.startTimeMs }
+        currentCuesWithTiming.add(if (index < 0) -(index + 1) else index + 1, cue)
     }
 
+    @Synchronized
     override fun clearCues() {
         currentCuesWithTiming.clear()
     }

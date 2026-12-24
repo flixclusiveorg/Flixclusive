@@ -10,9 +10,9 @@ app-name = "Flixclusive"
 # App Versioning ==
 app-version-release-major = "3"
 app-version-release-minor = "0"
-app-version-release-patch = "1"
+app-version-release-patch = "2"
 app-version-release-build = "0"
-app-version-preview = "967"
+app-version-preview = "968"
 # =================
 
 androidDesugarJdkLibs = "2.1.5"

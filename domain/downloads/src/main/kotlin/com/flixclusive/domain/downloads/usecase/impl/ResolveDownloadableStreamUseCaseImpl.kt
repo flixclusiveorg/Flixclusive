@@ -43,6 +43,7 @@ internal class ResolveDownloadableStreamUseCaseImpl @Inject constructor(
             // Third-party gateway links hand off to another site's own web player, not a
             // direct file/manifest URL — there's nothing downloadable to transfer.
             .filter { it.isValid && !it.isThirdPartyGateway }
+            .filter { it.url.startsWith("http://", true) || it.url.startsWith("https://", true) }
             .map { it.toStream() }
 
         if (streams.isEmpty()) {
