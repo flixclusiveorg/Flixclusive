@@ -7,9 +7,13 @@ sealed interface StartupState {
 
     data object NeedsProfile : StartupState
 
-    data class LoadingProviders(val userId: String) : StartupState
+    data class LoadingProviders(
+        val userId: String,
+    ) : StartupState
 
-    data class Ready(val userId: String) : StartupState
+    data class Ready(
+        val userId: String,
+    ) : StartupState
 }
 
 fun resolveStartupState(
