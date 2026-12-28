@@ -17,6 +17,7 @@ import com.flixclusive.core.util.log.warnLog
 import com.flixclusive.data.provider.repository.ProviderRepository
 import com.flixclusive.data.provider.repository.ProviderResponseWrapper
 import com.flixclusive.domain.provider.usecase.get.GetInstalledProviderUseCase
+import com.flixclusive.domain.provider.usecase.manage.InitializeProvidersUseCase
 import com.flixclusive.domain.provider.usecase.manage.UnloadProviderUseCase
 import com.flixclusive.model.provider.Language
 import com.flixclusive.model.provider.ProviderMetadata
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -49,6 +51,7 @@ import com.flixclusive.core.strings.R as LocaleR
 internal class ProviderManagerViewModel @Inject constructor(
     userSessionDataStore: UserSessionDataStore,
     @param:ApplicationContext private val context: Context,
+    initializeProviders: InitializeProvidersUseCase,
     private val unloadProvider: UnloadProviderUseCase,
     private val dataStoreManager: DataStoreManager,
     private val getInstalledProvider: GetInstalledProviderUseCase,
@@ -70,14 +73,19 @@ internal class ProviderManagerViewModel @Inject constructor(
             initialValue = _searchQuery.value,
         )
 
-    private val installedProviders = userSessionDataStore
-        .currentUserId
-        .filterNotNull()
-        .flatMapLatest { userId ->
+    private val installedProviders = combine(
+        userSessionDataStore.currentUserId.filterNotNull(),
+        initializeProviders.isInitializing,
+        ::Pair,
+    ).flatMapLatest { (userId, isInitializing) ->
+        if (isInitializing) {
+            flowOf(null)
+        } else {
             providerRepository
                 .getProvidersAsFlow(ownerId = userId)
                 .debounce(600.milliseconds)
         }
+    }
 
     val providers = combine(
         _uiState.map { it.isSearching }.distinctUntilChanged(),
@@ -85,12 +93,12 @@ internal class ProviderManagerViewModel @Inject constructor(
         installedProviders,
     ) { isSearching, query, providers ->
         providers
-            .map { wrapper ->
+            ?.map { wrapper ->
                 ProviderWithCapabilities(
                     metadata = wrapper.metadata ?: getFallbackProviderMetadata(wrapper.provider),
                     capabilities = getCapabilities(wrapper)
                 )
-            }.let { metadataList ->
+            }?.let { metadataList ->
                 if (!isSearching) {
                     return@let metadataList
                 }
@@ -102,7 +110,7 @@ internal class ProviderManagerViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(15_000),
-        initialValue = emptyList(),
+        initialValue = null,
     )
 
     val isFirstTimeOnProvidersScreen = dataStoreManager

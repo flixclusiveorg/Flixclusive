@@ -2,7 +2,6 @@ package com.flixclusive.feature.mobile.provider.manage
 
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -56,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flixclusive.core.common.provider.ProviderWithThrowable
-import com.flixclusive.core.presentation.common.components.isLoadingWithDelay
 import com.flixclusive.core.presentation.common.util.DummyDataForPreview
 import com.flixclusive.core.presentation.common.util.ViewModelUtil.activityHiltViewModel
 import com.flixclusive.core.presentation.mobile.components.EmptyDataMessage
@@ -67,6 +65,7 @@ import com.flixclusive.core.presentation.mobile.theme.FlixclusiveTheme
 import com.flixclusive.core.presentation.mobile.util.AdaptiveSizeUtil.getAdaptiveDp
 import com.flixclusive.core.presentation.mobile.util.LocalGlobalScaffoldPadding
 import com.flixclusive.feature.mobile.provider.manage.component.ProviderCard
+import com.flixclusive.feature.mobile.provider.manage.component.ProviderCardPlaceholder
 import com.flixclusive.feature.mobile.provider.manage.component.ProviderManagerTopBar
 import com.flixclusive.model.provider.ProviderMetadata
 import com.ramcosta.composedestinations.annotation.Destination
@@ -78,6 +77,9 @@ import com.flixclusive.core.drawables.R as UiCommonR
 import com.flixclusive.core.strings.R as LocaleR
 
 private val FabButtonSize = 56.dp
+private const val LOADING_ITEMS = 8
+
+private enum class ProvidersListState { Loading, Empty, Loaded }
 
 private fun Context.getHelpGuideTexts() = resources.getStringArray(LocaleR.array.providers_screen_help)
 
@@ -115,7 +117,7 @@ internal fun ProviderManagerScreen(
 private fun ProviderManagerScreenContent(
     uiState: ProviderManageUiState,
     isFirstTimeOnProvidersScreen: Boolean,
-    providers: () -> List<ProviderWithCapabilities>,
+    providers: () -> List<ProviderWithCapabilities>?,
     searchQuery: () -> String,
     onQueryChange: (String) -> Unit,
     goBack: () -> Unit,
@@ -144,8 +146,15 @@ private fun ProviderManagerScreenContent(
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     var isFabExpanded by remember { mutableStateOf(false) }
 
-    val providersAreEmpty by remember {
-        derivedStateOf { providers().isEmpty() }
+    val listState by remember {
+        derivedStateOf {
+            val items = providers()
+            when {
+                items == null -> ProvidersListState.Loading
+                items.isEmpty() -> ProvidersListState.Empty
+                else -> ProvidersListState.Loaded
+            }
+        }
     }
 
     LaunchedEffect(scrollBehavior.state.heightOffset) {
@@ -168,7 +177,7 @@ private fun ProviderManagerScreenContent(
             )
         },
         floatingActionButton = {
-            if (!providersAreEmpty) {
+            if (listState == ProvidersListState.Loaded) {
                 ExtendedFloatingActionButton(
                     onClick = openAddProviderScreen,
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -196,16 +205,26 @@ private fun ProviderManagerScreenContent(
                 .padding(innerPadding),
         ) {
             AnimatedContent(
-                targetState = providersAreEmpty,
+                targetState = listState,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 modifier = Modifier.fillMaxSize(),
             ) { state ->
-                if (state) {
-                    AnimatedVisibility(
-                        visible = isLoadingWithDelay(600L + 300L),
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
+                when (state) {
+                    ProvidersListState.Loading -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(getAdaptiveDp(300.dp)),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(15.dp),
+                            userScrollEnabled = false,
+                        ) {
+                            items(LOADING_ITEMS) {
+                                ProviderCardPlaceholder()
+                            }
+                        }
+                    }
+
+                    ProvidersListState.Empty -> {
                         EmptyDataMessage(
                             description = stringResource(LocaleR.string.empty_providers_list_message),
                         ) {
@@ -224,29 +243,31 @@ private fun ProviderManagerScreenContent(
                             }
                         }
                     }
-                } else {
-                    LazyVerticalGrid(
-                        state = lazyGridState,
-                        columns = GridCells.Adaptive(getAdaptiveDp(300.dp)),
-                        contentPadding = PaddingValues(
-                            bottom = FabButtonSize * 1.5f,
-                            end = 10.dp,
-                            start = 10.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(15.dp),
-                    ) {
-                        items(
-                            items = providers(),
-                            key = { item -> item.id },
-                        ) { provider ->
-                            ProviderCard(
-                                provider = provider,
-                                openSettings = { openProviderSettings(provider.metadata) },
-                                onClick = { openProviderDetails(provider.metadata) },
-                                onUninstall = { providerToUninstall = provider.metadata },
-                                // modifier = Modifier.animateItem() // TODO: Re-enable when `weight` + `animateItem` bug has been fixed
-                            )
+
+                    ProvidersListState.Loaded -> {
+                        LazyVerticalGrid(
+                            state = lazyGridState,
+                            columns = GridCells.Adaptive(getAdaptiveDp(300.dp)),
+                            contentPadding = PaddingValues(
+                                bottom = FabButtonSize * 1.5f,
+                                end = 10.dp,
+                                start = 10.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(15.dp),
+                        ) {
+                            items(
+                                items = providers().orEmpty(),
+                                key = { item -> item.id },
+                            ) { provider ->
+                                ProviderCard(
+                                    provider = provider,
+                                    openSettings = { openProviderSettings(provider.metadata) },
+                                    onClick = { openProviderDetails(provider.metadata) },
+                                    onUninstall = { providerToUninstall = provider.metadata },
+                                    // modifier = Modifier.animateItem() // TODO: Re-enable when `weight` + `animateItem` bug has been fixed
+                                )
+                            }
                         }
                     }
                 }
