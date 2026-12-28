@@ -41,6 +41,7 @@ import com.flixclusive.domain.provider.usecase.tracker.GetTrackerListsForMediaUs
 import com.flixclusive.domain.provider.usecase.tracker.SyncFromScrobblersUseCase
 import com.flixclusive.feature.mobile.media.LibraryListAndState.Companion.toLibraryState
 import com.flixclusive.feature.mobile.media.util.combinedProgress
+import com.flixclusive.feature.mobile.media.util.resolveInitialSeason
 import com.flixclusive.model.media.MediaMetadata
 import com.flixclusive.model.media.PartialMedia
 import com.flixclusive.model.media.Show
@@ -109,6 +110,7 @@ class MediaScreenViewModel @AssistedInject constructor(
 
     private var fetchMetadataJob: Job? = null
     private var fetchLibrariesJob: Job? = null
+    private var requestedSeason: Int? = null
 
     private val _uiState = MutableStateFlow(MediaUiState())
     val uiState = _uiState.asStateFlow()
@@ -525,10 +527,17 @@ class MediaScreenViewModel @AssistedInject constructor(
         if (tvShow !is Show) return
 
         val episodeProgress = watchProgress.first() as? EpisodeProgress
-        val initialSelectedSeason = episodeProgress?.seasonNumber ?: 1
+        val available = tvShow.seasons.map { it.number }
+        requestedSeason = requestedSeason?.takeIf { it in available }
 
         _uiState.update {
-            it.copy(selectedSeason = initialSelectedSeason)
+            it.copy(
+                selectedSeason = resolveInitialSeason(
+                    requested = requestedSeason,
+                    watched = episodeProgress?.seasonNumber,
+                    available = available,
+                ),
+            )
         }
     }
 
@@ -657,7 +666,26 @@ class MediaScreenViewModel @AssistedInject constructor(
         }
     }
 
+    fun onSeasonRequested(number: Int) {
+        val media = _metadata.value
+        if (media == null) {
+            requestedSeason = number
+            return
+        }
+
+        if (media !is Show || media.seasons.none { it.number == number }) return
+
+        requestedSeason = number
+        _uiState.update {
+            it.copy(selectedSeason = number)
+        }
+    }
+
     fun onSeasonChange(season: Season) {
+        if (requestedSeason != null) {
+            requestedSeason = season.number
+        }
+
         _uiState.update {
             it.copy(selectedSeason = season.number)
         }
@@ -668,13 +696,16 @@ class MediaScreenViewModel @AssistedInject constructor(
     }
 
     private suspend fun getNextEpisodeProgress(progress: EpisodeProgress): EpisodeProgress {
+        val show = _metadata.filterIsInstance<Show>().first()
         val nextEpisode = getNextEpisode(
-            show = _metadata.filterIsInstance<Show>().first(),
+            show = show,
             season = progress.seasonNumber,
             episode = progress.episodeNumber,
         ) ?: return progress
 
-        _uiState.update { it.copy(selectedSeason = nextEpisode.season) }
+        if (show.seasons.none { it.number == requestedSeason }) {
+            _uiState.update { it.copy(selectedSeason = nextEpisode.season) }
+        }
 
         return EpisodeProgress(
             ownerId = progress.ownerId,

@@ -10,6 +10,7 @@ import com.flixclusive.feature.mobile.media.navigator.NavigatorMediaScreen
 import com.flixclusive.feature.mobile.seeAll.NavigatorSeeAllScreen
 import com.flixclusive.feature.mobile.seeAll.SeeAllScreen
 import com.flixclusive.feature.mobile.seeAll.SeeAllScreenNavArgs
+import com.flixclusive.model.media.MediaMetadata
 import com.flixclusive.navigation.AppDefaultTransition
 import com.flixclusive.navigation.InternalDestination
 import com.ramcosta.composedestinations.annotation.ExternalDestination
@@ -48,14 +49,20 @@ internal annotation class AppNavGraph {
     companion object Includes
 }
 
-@InternalDestination<HomeNavGraph>(navArgs = MediaScreenNavArgs::class)
-@InternalDestination<LibraryNavGraph>(navArgs = MediaScreenNavArgs::class)
-@InternalDestination<SearchNavGraph>(navArgs = MediaScreenNavArgs::class)
-@InternalDestination<SettingsNavGraph>(navArgs = MediaScreenNavArgs::class)
+internal class CommonMediaScreenNavArgs(
+    media: MediaMetadata,
+    isTogglingLibrary: Boolean,
+    initialSeason: Int? = null,
+) : MediaScreenNavArgs(media, isTogglingLibrary, initialSeason)
+
+@InternalDestination<HomeNavGraph>(navArgs = CommonMediaScreenNavArgs::class)
+@InternalDestination<LibraryNavGraph>(navArgs = CommonMediaScreenNavArgs::class)
+@InternalDestination<SearchNavGraph>(navArgs = CommonMediaScreenNavArgs::class)
+@InternalDestination<SettingsNavGraph>(navArgs = CommonMediaScreenNavArgs::class)
 @Composable
 internal fun CommonMediaScreen(
     navigator: NavigatorMediaScreen,
-    navArgs: MediaScreenNavArgs
+    navArgs: CommonMediaScreenNavArgs
 ) {
     MediaScreen(
         navigator = navigator,
