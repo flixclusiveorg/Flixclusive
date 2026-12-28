@@ -1,7 +1,6 @@
 package com.flixclusive.feature.mobile.library.details
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +24,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -74,9 +74,11 @@ class LibraryDetailsViewModel @AssistedInject constructor(
     private val _trackerError = MutableSharedFlow<UiText>()
     val trackerError = _trackerError.asSharedFlow()
 
-    val selectedItems = mutableStateSetOf<LibraryListItemWithMetadata>()
+    private val _selectedItems = MutableStateFlow(persistentSetOf<LibraryListItemWithMetadata>())
+    val selectedItems = _selectedItems.asStateFlow()
 
-    val items = mutableStateSetOf<LibraryListItemWithMetadata>()
+    private val _items = MutableStateFlow(persistentSetOf<LibraryListItemWithMetadata>())
+    val items = _items.asStateFlow()
 
     private val _library = MutableStateFlow<LibraryList>(navArgs.library)
     val library = _library.asStateFlow()
@@ -87,7 +89,7 @@ class LibraryDetailsViewModel @AssistedInject constructor(
         .filter { it.isNotEmpty() }
         .flatMapLatest { query ->
             if (navArgs.tracker != null) {
-                val list = items.filter {
+                val list = _items.value.filter {
                     it.metadata.title.contains(query, ignoreCase = true) &&
                         it.metadata.overview?.contains(query, ignoreCase = true) == true
                 }
@@ -141,7 +143,7 @@ class LibraryDetailsViewModel @AssistedInject constructor(
             }
         }
 
-        items.addAll(results)
+        _items.update { it.addAll(results) }
     }
 
     private suspend fun paginateTrackerList() {
@@ -169,12 +171,10 @@ class LibraryDetailsViewModel @AssistedInject constructor(
             }
 
             is Async.Success -> {
-                items.clear()
-                items.addAll(
-                    state.data.items.fastMap {
-                        it.toLibraryListItemWithMetadata(navArgs.library.id)
-                    },
-                )
+                val results = state.data.items.fastMap {
+                    it.toLibraryListItemWithMetadata(navArgs.library.id)
+                }
+                _items.update { it.clear().addAll(results) }
 
                 _uiState.update {
                     it.copy(
@@ -198,7 +198,7 @@ class LibraryDetailsViewModel @AssistedInject constructor(
                     list = navArgs.library.toTrackerList(navArgs.tracker.id),
                     media = item.toMediaMetadata(),
                 ).onSuccess {
-                    items.remove(item)
+                    onItemRemoved(item)
                     _library.value = _library.value.copy(
                         updatedAt = Date(),
                     )
@@ -212,16 +212,21 @@ class LibraryDetailsViewModel @AssistedInject constructor(
             libraryListRepository
                 .deleteItem(itemId = item.itemId)
 
-            items.remove(item)
+            onItemRemoved(item)
         }
+    }
+
+    private fun onItemRemoved(item: LibraryListItemWithMetadata) {
+        _items.update { it.remove(item) }
+        _selectedItems.update { it.remove(item) }
     }
 
     fun initialize(isRefreshing: Boolean = false) {
         if (isRefreshing) {
             if (_uiState.value.isRefreshing) return
 
-            items.clear()
-            selectedItems.clear()
+            _items.update { it.clear() }
+            _selectedItems.update { it.clear() }
             _uiState.update {
                 it.copy(
                     isRefreshing = true,
@@ -269,8 +274,9 @@ class LibraryDetailsViewModel @AssistedInject constructor(
     fun onRemoveSelection() {
         if (removeSelectionJob?.isActive == true) return
 
+        val selection = _selectedItems.value
         removeSelectionJob = appDispatchers.ioScope.launch {
-            selectedItems.forEach {
+            selection.forEach {
                 removeItem(it)
             }
         }
@@ -281,17 +287,17 @@ class LibraryDetailsViewModel @AssistedInject constructor(
     }
 
     fun onToggleSelect(item: LibraryListItemWithMetadata) {
-        val isSelected = selectedItems.contains(item)
-
-        if (isSelected) {
-            selectedItems.remove(item)
-        } else {
-            selectedItems.add(item)
+        _selectedItems.update {
+            if (it.contains(item)) {
+                it.remove(item)
+            } else {
+                it.add(item)
+            }
         }
     }
 
     fun onUnselectAll() {
-        selectedItems.clear()
+        _selectedItems.update { it.clear() }
         _uiState.update {
             it.copy(isMultiSelecting = false)
         }
