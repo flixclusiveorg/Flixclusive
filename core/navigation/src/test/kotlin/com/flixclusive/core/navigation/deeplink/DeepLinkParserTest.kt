@@ -141,5 +141,14 @@ class DeepLinkParserTest {
         }
     }
 
+    @Test
+    fun `links longer than 4096 characters should be rejected`() {
+        val prefix = "flixclusive://search?q="
+        val longest = prefix + "a".repeat(4096 - prefix.length)
+
+        expectLink(longest).isEqualTo(DeepLink.Search("a".repeat(4096 - prefix.length)))
+        expectThat(parseDeepLink(longest + "a")).isNull()
+    }
+
     private fun expectLink(uri: String) = expectThat(parseDeepLink(uri)).describedAs(uri)
 }

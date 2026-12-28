@@ -6,8 +6,11 @@ import java.net.URISyntaxException
 import java.net.URLDecoder
 
 private const val SCHEME = "flixclusive"
+private const val MAX_LINK_LENGTH = 4096
 
 fun parseDeepLink(uri: String): DeepLink? {
+    if (uri.length > MAX_LINK_LENGTH) return null
+
     val parsed = try {
         URI(uri)
     } catch (_: URISyntaxException) {

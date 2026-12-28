@@ -82,7 +82,7 @@ internal class DeepLinkNavigator(
             currentScreen == PlayerSplashScreenDestination ||
             currentScreen == MediaLinksBottomSheetDestination
         ) {
-            navigator.popBackStack()
+            if (!navigator.popBackStack()) break
         }
 
         onLeavePlayer()
