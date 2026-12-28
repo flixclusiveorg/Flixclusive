@@ -129,10 +129,7 @@ internal class MobileAppViewModel @Inject constructor(
             }
         }
 
-        viewModelScope.launch {
-            loadInitialProviders()
-            updateProviders()
-        }
+        viewModelScope.launch { loadProvidersOnSignIn() }
     }
 
     private suspend fun openGate() {
@@ -147,24 +144,46 @@ internal class MobileAppViewModel @Inject constructor(
         _gate.value = openedGate
     }
 
-    private suspend fun loadInitialProviders() {
-        val state = startupState.first { it is StartupState.LoadingProviders || it is StartupState.Ready }
-        if (state !is StartupState.LoadingProviders) return
-        if (initializeProviders.initializedUserId.value == state.userId) return
+    private suspend fun loadProvidersOnSignIn() {
+        var isFirstLoad = true
 
-        infoLog("Loading ${state.userId}'s providers for the first time...")
+        startupState.collect { state ->
+            when (state) {
+                is StartupState.LoadingProviders -> loadProviders(
+                    userId = state.userId,
+                    skipLoading = !isFirstLoad,
+                )
+
+                is StartupState.Ready -> Unit
+
+                StartupState.RestoringSession,
+                StartupState.NeedsOnboarding,
+                StartupState.NeedsProfile -> return@collect
+            }
+
+            if (isFirstLoad) {
+                isFirstLoad = false
+                viewModelScope.launch { updateProviders() }
+            }
+        }
+    }
+
+    private suspend fun loadProviders(userId: String, skipLoading: Boolean) {
+        if (initializeProviders.initializedUserId.value == userId) return
+
+        infoLog("Loading $userId's providers...")
         try {
-            initProviders()
+            initProviders(skipLoading)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            errorLog("Failed to load ${state.userId}'s providers")
+            errorLog("Failed to load $userId's providers")
             errorLog(e)
         }
     }
 
-    private suspend fun initProviders() {
-        initializeProviders()
+    private suspend fun initProviders(skipLoading: Boolean) {
+        initializeProviders(skipLoading = skipLoading)
             .onEach { result ->
                 if (result !is ProviderResult.Failure) return@onEach
 
