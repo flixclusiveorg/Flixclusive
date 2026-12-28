@@ -1,0 +1,99 @@
+package com.flixclusive.domain.provider.usecase.manage.impl
+
+import com.flixclusive.core.common.provider.ProviderFile
+import com.flixclusive.core.datastore.UserSessionDataStore
+import com.flixclusive.core.testing.database.DatabaseTestDefaults
+import com.flixclusive.core.testing.dispatcher.DispatcherTestDefaults
+import com.flixclusive.core.util.log.LogRule
+import com.flixclusive.data.provider.repository.ProviderRepository
+import com.flixclusive.data.provider.repository.ProviderResponseWrapper
+import com.flixclusive.domain.provider.usecase.manage.LoadProviderUseCase
+import com.flixclusive.domain.provider.usecase.manage.ProviderResult
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import strikt.api.expectThat
+import strikt.assertions.isFalse
+import strikt.assertions.isTrue
+
+class ProviderInitializationStateTest {
+    @get:Rule
+    val logRule = LogRule()
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val testDispatcher = StandardTestDispatcher()
+    private val loadGate = CompletableDeferred<ProviderResult>()
+    private val installed = DatabaseTestDefaults.getInstalledProvider(id = "a", ownerId = OWNER_ID)
+    private val providerRepository = mockk<ProviderRepository> {
+        coEvery { getProviders(OWNER_ID) } returns
+            listOf(ProviderResponseWrapper(provider = installed, plugin = null, metadata = null))
+    }
+    private val initializeProviders = InitializeProvidersUseCaseImpl(
+        userSessionDataStore = mockk<UserSessionDataStore> {
+            every { currentUserId } returns flowOf(OWNER_ID)
+        },
+        loadProviderUseCase = mockk<LoadProviderUseCase> {
+            every { this@mockk.invoke(installed) } returns flow { emit(loadGate.await()) }
+        },
+        providerRepository = providerRepository,
+        installedRepoRepository = mockk(),
+        appDispatchers = DispatcherTestDefaults.createTestAppDispatchers(testDispatcher),
+    )
+
+    @Before
+    fun setUp() {
+        mockkObject(ProviderFile)
+        every { ProviderFile.getDebugProvidersDirPath() } returns folder.root.absolutePath
+    }
+
+    @After
+    fun tearDown() {
+        unmockkObject(ProviderFile)
+    }
+
+    @Test
+    fun `initializing should be reported until every provider is loaded, even when loading is skipped`() =
+        runTest(testDispatcher) {
+            backgroundScope.launch { initializeProviders(skipLoading = true).collect() }
+            runCurrent()
+
+            expectThat(initializeProviders.isLoading.value).isFalse()
+            expectThat(initializeProviders.isInitializing.value).isTrue()
+
+            loadGate.complete(ProviderResult.Success(provider = mockk()))
+            runCurrent()
+
+            expectThat(initializeProviders.isInitializing.value).isFalse()
+        }
+
+    @Test
+    fun `initializing should end when it fails`() =
+        runTest(testDispatcher) {
+            coEvery { providerRepository.getProviders(OWNER_ID) } throws IllegalStateException()
+
+            runCatching { initializeProviders(skipLoading = true).collect() }
+
+            expectThat(initializeProviders.isInitializing.value).isFalse()
+        }
+
+    private companion object {
+        const val OWNER_ID = "owner-1"
+    }
+}

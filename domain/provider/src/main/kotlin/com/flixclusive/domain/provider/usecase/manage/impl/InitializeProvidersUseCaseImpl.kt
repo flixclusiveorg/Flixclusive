@@ -50,6 +50,9 @@ internal class InitializeProvidersUseCaseImpl @Inject constructor(
     private val _isLoading = MutableStateFlow(false)
     override val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private val _isInitializing = MutableStateFlow(false)
+    override val isInitializing: StateFlow<Boolean> = _isInitializing.asStateFlow()
+
     override fun invoke(skipLoading: Boolean) = channelFlow {
         if (mutex.isLocked) {
             warnLog("Provider initialization is already in progress. Skipping initialization...")
@@ -58,17 +61,23 @@ internal class InitializeProvidersUseCaseImpl @Inject constructor(
 
         withContext(appDispatchers.io) {
             mutex.withLock {
-                val userId = userSessionDataStore.currentUserId.filterNotNull().first()
+                _isInitializing.update { true }
 
-                initializeDebugProviders(userId)
-                val providers = providerRepository.getProviders(userId)
+                try {
+                    val userId = userSessionDataStore.currentUserId.filterNotNull().first()
 
-                providers.forEach { providerWrapper ->
-                    loadProviderUseCase(installedProvider = providerWrapper.provider)
-                        .collect(::send)
+                    initializeDebugProviders(userId)
+                    val providers = providerRepository.getProviders(userId)
+
+                    providers.forEach { providerWrapper ->
+                        loadProviderUseCase(installedProvider = providerWrapper.provider)
+                            .collect(::send)
+                    }
+
+                    _isLoading.update { false }
+                } finally {
+                    _isInitializing.update { false }
                 }
-
-                _isLoading.update { false }
             }
         }
     }.onStart {
