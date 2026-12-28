@@ -102,7 +102,7 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
             return@channelFlow
         }
 
-        val mediaLinksApi = provider.plugin?.getMediaLinkApi(context)
+        val mediaLinksApi = safeCall { provider.plugin?.getMediaLinkApi(context) }
         if (mediaLinksApi != null && provider.isMediaLinkEnabled) {
             sendExtractingLinksMessage(provider.metadata!!)
 

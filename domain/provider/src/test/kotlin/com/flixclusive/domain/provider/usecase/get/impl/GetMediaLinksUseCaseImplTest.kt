@@ -174,6 +174,19 @@ class GetMediaLinksUseCaseImplTest {
             coVerify(exactly = 1) { a.crossMatch.getByFuzzy(any()) }
         }
 
+    @Test
+    fun `fallback should still run when the title's own provider throws while exposing its api`() =
+        runTest(testDispatcher) {
+            val own = FakeProvider(movie.providerId)
+            val a = FakeProvider("a")
+            install(own, a)
+            coEvery { own.plugin.getMediaLinkApi(any()) } throws IllegalStateException()
+
+            useCase(fallbackMovie, null).toList()
+
+            coVerify(exactly = 1) { a.crossMatch.getByFuzzy(any()) }
+        }
+
     private val fallbackMovie = movie.copy(externalIds = mapOf(MediaIdSource.TMDB to "1"))
 
     private fun install(own: FakeProvider, vararg others: FakeProvider) {
