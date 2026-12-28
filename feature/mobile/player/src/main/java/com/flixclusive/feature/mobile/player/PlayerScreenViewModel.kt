@@ -343,13 +343,13 @@ internal class PlayerScreenViewModel @Inject constructor(
                 return@launch
             }
 
-            if (serverIndex !in cache.streams.indices) return@launch
+            val server = cache.streams.getOrNull(serverIndex) ?: return@launch
 
-            _uiState.update { it.copy(currentServer = serverIndex) }
             withContext(appDispatchers.main) {
                 player.prepare(
                     cache = cache,
                     startPositionMs = player.currentPosition,
+                    preferredServer = server.url,
                 )
             }
         }
