@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -42,8 +41,6 @@ internal class DownloadRepositoryImpl @Inject constructor(
             .transformWhile {
                 emit(it)
                 !it.status.isFinished
-            }.onCompletion {
-                states.remove(id)
             }
     }
 
@@ -77,6 +74,8 @@ internal class DownloadRepositoryImpl @Inject constructor(
                             )
                         }
                     }
+
+                stateFlow.update { it.copy(status = DownloadStatus.COMPLETED) }
             } catch (e: Throwable) {
                 errorLog("Download failed for $id: ${e.message}")
                 errorLog(e)
@@ -87,7 +86,7 @@ internal class DownloadRepositoryImpl @Inject constructor(
                     )
                 }
             } finally {
-                states.remove(id)
+                states.remove(id, stateFlow)
             }
         }
     }
