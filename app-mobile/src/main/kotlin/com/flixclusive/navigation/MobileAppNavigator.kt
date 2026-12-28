@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.navigation.NavDestination
 import com.flixclusive.core.database.entity.library.LibraryList
 import com.flixclusive.core.navigation.navargs.PlaybackRequest
+import com.flixclusive.core.navigation.navargs.toNavArg
 import com.flixclusive.core.navigation.navigator.NavigateBack
 import com.flixclusive.core.navigation.navigator.NavigateToAddProfileScreen
 import com.flixclusive.core.navigation.navigator.NavigateToAppUpdatesScreen
@@ -182,22 +183,24 @@ internal class MobileAppNavigator(
     }
 
     override fun navigateToMediaScreen(media: MediaMetadata, isTogglingLibrary: Boolean) {
+        val navArg = media.toNavArg()
+
         runOnResumed {
             when (currentNavGraph) {
                 is HomeGraph -> navigator.navigate(
-                    HomeCommonMediaScreenDestination(media = media, isTogglingLibrary = isTogglingLibrary)
+                    HomeCommonMediaScreenDestination(media = navArg, isTogglingLibrary = isTogglingLibrary)
                 )
 
                 is LibraryGraph -> navigator.navigate(
-                    LibraryCommonMediaScreenDestination(media = media, isTogglingLibrary = isTogglingLibrary)
+                    LibraryCommonMediaScreenDestination(media = navArg, isTogglingLibrary = isTogglingLibrary)
                 )
 
                 is SettingsGraph -> navigator.navigate(
-                    SettingsCommonMediaScreenDestination(media = media, isTogglingLibrary = isTogglingLibrary)
+                    SettingsCommonMediaScreenDestination(media = navArg, isTogglingLibrary = isTogglingLibrary)
                 )
 
                 is SearchGraph -> navigator.navigate(
-                    SearchCommonMediaScreenDestination(media = media, isTogglingLibrary = isTogglingLibrary)
+                    SearchCommonMediaScreenDestination(media = navArg, isTogglingLibrary = isTogglingLibrary)
                 )
             }
         }
@@ -360,22 +363,24 @@ internal class MobileAppNavigator(
     }
 
     override fun showMediaPreviewBottomSheet(media: MediaMetadata) {
+        val navArg = media.toNavArg()
+
         runOnResumed {
             when (currentNavGraph) {
                 is HomeGraph -> navigator.navigate(
-                    HomeCommonMediaPreviewBottomSheetDestination(media = media)
+                    HomeCommonMediaPreviewBottomSheetDestination(media = navArg)
                 )
 
                 is LibraryGraph -> navigator.navigate(
-                    LibraryCommonMediaPreviewBottomSheetDestination(media = media)
+                    LibraryCommonMediaPreviewBottomSheetDestination(media = navArg)
                 )
 
                 is SearchGraph -> navigator.navigate(
-                    SearchCommonMediaPreviewBottomSheetDestination(media = media)
+                    SearchCommonMediaPreviewBottomSheetDestination(media = navArg)
                 )
 
                 is SettingsGraph -> navigator.navigate(
-                    SettingsCommonMediaPreviewBottomSheetDestination(media = media)
+                    SettingsCommonMediaPreviewBottomSheetDestination(media = navArg)
                 )
             }
         }
@@ -393,7 +398,7 @@ internal class MobileAppNavigator(
         runOnResumed {
             navigator.navigate(
                 MediaLinksBottomSheetDestination(
-                    media = media,
+                    media = media.toNavArg(),
                     episode = episode,
                 )
             )
@@ -403,7 +408,7 @@ internal class MobileAppNavigator(
     override fun showPlayerSplashScreen(request: PlaybackRequest) {
         runOnResumed {
             navigator.navigate(
-                PlayerSplashScreenDestination(request = request),
+                PlayerSplashScreenDestination(request = request.toNavArg()),
             )
         }
     }
@@ -411,7 +416,7 @@ internal class MobileAppNavigator(
     override fun navigateToPlayerScreen(request: PlaybackRequest) {
         runOnResumed {
             navigator.navigate(
-                PlayerScreenDestination(request = request),
+                PlayerScreenDestination(request = request.toNavArg()),
             ) {
                 // Clear player splash screen from back stack to prevent going back to it.
                 // Passed as the bare destination spec (route = the pattern "…/{request}"),

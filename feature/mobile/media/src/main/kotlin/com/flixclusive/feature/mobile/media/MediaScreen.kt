@@ -133,6 +133,10 @@ fun MediaScreen(
         searchResults = { searchResults },
         libraryListStates = { libraryListStates },
         onQueryChange = viewModel::onLibrarySheetQueryChange,
+        onOpenLinks = { media, episode ->
+            viewModel.onOpenLinks()
+            navigator.showLinkLoaderSheet(media, episode)
+        },
         onSeasonChange = viewModel::onSeasonChange,
         toggleOnLibrary = viewModel::toggleOnLibrary,
         toggleEpisodeOnLibrary = viewModel::toggleEpisodeOnLibrary,
@@ -160,6 +164,7 @@ private fun MediaScreenContent(
     libraryListStates: () -> Async<List<LibraryListAndState>>,
     searchResults: () -> Async<List<LibraryListAndState>>,
     onQueryChange: (String) -> Unit,
+    onOpenLinks: (MediaMetadata, Episode?) -> Unit,
     onSeasonChange: (Season) -> Unit,
     toggleOnLibrary: (String, LibraryListAndState) -> Unit,
     toggleEpisodeOnLibrary: (EpisodeWithProgress) -> Unit,
@@ -317,7 +322,7 @@ private fun MediaScreenContent(
                                 watchProgress = watchProgress,
                                 isInLibrary = isInLibrary,
                                 downloadStatus = downloadStatus,
-                                onPlay = { navigator.showLinkLoaderSheet(metadata) },
+                                onPlay = { onOpenLinks(metadata, null) },
                                 onAddToLibrary = { isLibrarySheetOpen = true },
                                 onToggleDownload = onToggleDownload,
                                 onRetryFetchLists = onRetryFetchLists,
@@ -367,7 +372,7 @@ private fun MediaScreenContent(
                                 episodeDownloadStatuses = episodeDownloadStatuses,
                                 onSeasonChange = onSeasonChange,
                                 onRetry = onRetryFetchSeason,
-                                onClick = { episode -> navigator.showLinkLoaderSheet(metadata, episode = episode) },
+                                onClick = { episode -> onOpenLinks(metadata, episode) },
                                 onLongClick = { longClickedEpisode = it },
                                 onToggleEpisodeDownload = onToggleEpisodeDownload,
                             )
@@ -597,6 +602,7 @@ private fun MediaScreenBasePreview() {
                     Async.Success(lists.filter { it.list.name.contains(query, ignoreCase = true) })
                 },
                 onQueryChange = { query = it },
+                onOpenLinks = { _, _ -> },
                 onSeasonChange = { uiState = uiState.copy(selectedSeason = it.number) },
                 toggleOnLibrary = { _, _ -> },
                 toggleEpisodeOnLibrary = {},

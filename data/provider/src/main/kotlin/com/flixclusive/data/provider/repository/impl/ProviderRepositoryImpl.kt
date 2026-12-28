@@ -4,6 +4,7 @@ import android.content.Context
 import com.flixclusive.core.common.dispatchers.AppDispatchers
 import com.flixclusive.core.database.dao.provider.InstalledProviderDao
 import com.flixclusive.core.database.entity.provider.InstalledProvider
+import com.flixclusive.data.provider.MediaMetadataHolder
 import com.flixclusive.data.provider.ProviderCapability
 import com.flixclusive.data.provider.repository.ProviderRepository
 import com.flixclusive.data.provider.repository.ProviderResponseWrapper
@@ -24,6 +25,7 @@ import javax.inject.Inject
 internal class ProviderRepositoryImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val installedProviderDao: InstalledProviderDao,
+    private val mediaMetadataHolder: MediaMetadataHolder,
     private val appDispatchers: AppDispatchers
 ) : ProviderRepository {
     private companion object {
@@ -57,6 +59,7 @@ internal class ProviderRepositoryImpl @Inject constructor(
         classLoadersMap[metadata.id] = classLoader
         pluginsMap[metadata.id] = provider
         metadataMap[metadata.id] = metadata
+        mediaMetadataHolder.removeProvider(metadata.id)
     }
 
     override suspend fun install(
@@ -75,6 +78,7 @@ internal class ProviderRepositoryImpl @Inject constructor(
         pluginsMap.remove(provider.id)
         metadataMap.remove(provider.id)
         classLoadersMap.remove(provider.id)
+        mediaMetadataHolder.removeProvider(provider.id)
 
         installedProviderDao.delete(provider)
     }
@@ -165,6 +169,7 @@ internal class ProviderRepositoryImpl @Inject constructor(
         pluginsMap.clear()
         metadataMap.clear()
         classLoadersMap.clear()
+        mediaMetadataHolder.clear()
     }
 
     override suspend fun setCapabilityEnabled(
@@ -177,7 +182,10 @@ internal class ProviderRepositoryImpl @Inject constructor(
             ProviderCapability.CATALOG -> installedProviderDao.setCatalogEnabled(id, ownerId, enabled)
             ProviderCapability.CROSS_MATCH -> installedProviderDao.setCrossMatchEnabled(id, ownerId, enabled)
             ProviderCapability.MEDIA_LINK -> installedProviderDao.setMediaLinkEnabled(id, ownerId, enabled)
-            ProviderCapability.METADATA -> installedProviderDao.setMetadataEnabled(id, ownerId, enabled)
+            ProviderCapability.METADATA -> {
+                installedProviderDao.setMetadataEnabled(id, ownerId, enabled)
+                mediaMetadataHolder.removeProvider(id)
+            }
             ProviderCapability.SEARCH -> installedProviderDao.setSearchEnabled(id, ownerId, enabled)
             ProviderCapability.TRACKER -> installedProviderDao.setTrackerEnabled(id, ownerId, enabled)
         }

@@ -37,6 +37,7 @@ import com.flixclusive.core.presentation.player.model.track.PlayerServer
 import com.flixclusive.core.util.log.errorLog
 import com.flixclusive.data.database.repository.WatchProgressRepository
 import com.flixclusive.data.downloads.repository.MediaDownloadRepository
+import com.flixclusive.data.provider.MediaMetadataHolder
 import com.flixclusive.data.provider.ProviderCapability
 import com.flixclusive.data.provider.repository.MediaLinksRepository
 import com.flixclusive.data.provider.repository.ProviderRepository
@@ -46,12 +47,15 @@ import com.flixclusive.domain.downloads.usecase.GetCompletedDownloadFileUseCase
 import com.flixclusive.domain.provider.model.EpisodeWithProgress
 import com.flixclusive.domain.provider.model.SeasonWithProgress
 import com.flixclusive.domain.provider.usecase.get.GetMediaLinksUseCase
+import com.flixclusive.domain.provider.usecase.get.GetMediaMetadataUseCase
 import com.flixclusive.domain.provider.usecase.get.GetNextEpisodeUseCase
 import com.flixclusive.domain.provider.usecase.get.GetProviderMetadataUseCase
 import com.flixclusive.domain.provider.usecase.get.GetSeasonWithWatchProgressUseCase
 import com.flixclusive.domain.provider.usecase.tracker.SyncToScrobblersUseCase
 import com.flixclusive.domain.provider.util.LinkMatcher.getIndexOfPreferredQuality
+import com.flixclusive.feature.mobile.player.util.extensions.awaitFullShow
 import com.flixclusive.feature.mobile.player.util.extensions.isSameEpisode
+import com.flixclusive.feature.mobile.player.util.extensions.releasedSeasons
 import com.flixclusive.feature.mobile.player.util.extensions.toEpisode
 import com.flixclusive.feature.mobile.player.util.extensions.toFallbackMedia
 import com.flixclusive.feature.mobile.player.util.extensions.toLocalSeasons
@@ -59,6 +63,7 @@ import com.flixclusive.feature.mobile.player.util.extensions.toPlayerServer
 import com.flixclusive.feature.mobile.player.util.extensions.toPlayerServers
 import com.flixclusive.feature.mobile.player.util.extensions.toPlayerSubtitles
 import com.flixclusive.model.media.MediaMetadata
+import com.flixclusive.model.media.PartialMedia
 import com.flixclusive.model.media.Show
 import com.flixclusive.model.media.common.MediaType
 import com.flixclusive.model.media.common.tv.Episode
@@ -84,9 +89,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
@@ -105,6 +112,8 @@ import kotlin.time.Duration.Companion.seconds
 internal class PlayerScreenViewModel @Inject constructor(
     private val appDispatchers: AppDispatchers,
     private val mediaLinksRepository: MediaLinksRepository,
+    private val mediaMetadataHolder: MediaMetadataHolder,
+    private val getMediaMetadata: GetMediaMetadataUseCase,
     private val mediaDownloadRepository: MediaDownloadRepository,
     private val getCompletedDownloadFile: GetCompletedDownloadFileUseCase,
     private val getNextEpisode: GetNextEpisodeUseCase,
@@ -210,7 +219,7 @@ internal class PlayerScreenViewModel @Inject constructor(
      * provider playback, or the download's metadata once [localPlayback] resolves.
      *
      * Null only in the window before a local resolve completes; [PlayerScreen] holds on a blank
-     * frame until it arrives, the same way it already does for provider playback with no provider.
+     * frame until it arrives.
      */
     private val _media = MutableStateFlow(providerRequest?.media)
     val media = _media.asStateFlow()
@@ -277,22 +286,27 @@ internal class PlayerScreenViewModel @Inject constructor(
                 initialValue = emptyList(),
             )
     } else {
-        MutableStateFlow((providerRequest?.media as? Show)?.seasons?.filter { it.isReleased }.orEmpty())
-            .asStateFlow()
+        _media
+            .map { it.releasedSeasons() }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = _media.value.releasedSeasons(),
+            )
     }
 
-    val seasonToDisplay = uiState
-        .mapNotNull {
-            if (!isLocalPlayback && currentMedia !is Show) return@mapNotNull null
-            it.currentSeason
-        }.distinctUntilChanged()
-        .flatMapLatest { selectedSeason ->
+    val seasonToDisplay = combine(
+        uiState.mapNotNull { it.currentSeason }.distinctUntilChanged(),
+        _media.map { it as? Show }.distinctUntilChanged(),
+    ) { selectedSeason, show -> selectedSeason to show }
+        .flatMapLatest { (selectedSeason, show) ->
             if (isLocalPlayback) {
                 return@flatMapLatest observeLocalSeasonWithProgress(selectedSeason)
             }
 
-            val metadata = currentMedia as Show
-            getSeasonWithWatchProgress(metadata, selectedSeason)
+            if (show == null) return@flatMapLatest emptyFlow()
+
+            getSeasonWithWatchProgress(show, selectedSeason)
                 .dropWhile { it is Async.Loading }
                 .map { state ->
                     when (state) {
@@ -667,8 +681,10 @@ internal class PlayerScreenViewModel @Inject constructor(
             return getNextLocalEpisode(episode)
         }
 
+        val show = currentMedia as? Show ?: return null
+
         return getNextEpisode(
-            show = currentMedia as Show,
+            show = show,
             season = episode.season,
             episode = episode.number,
         )
@@ -904,6 +920,10 @@ internal class PlayerScreenViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            useHeldMetadata()
+
+            launch { loadMissingShow() }
+
             launch {
                 userSessionDataStore.currentUserId
                     .filterNotNull()
@@ -926,11 +946,9 @@ internal class PlayerScreenViewModel @Inject constructor(
                                 }
 
                                 if (!foundMetadataProvider) {
-                                    val metadata = getProviderMetadata(
-                                        id = currentMedia.providerId
-                                    ) ?: return@mapLatest emptyList() // Fails player and navigate back
+                                    val metadata = getProviderMetadata(id = currentMedia.providerId)
 
-                                    return@mapLatest mappedList + listOf(metadata)
+                                    return@mapLatest mappedList + listOfNotNull(metadata)
                                 }
 
                                 mappedList
@@ -1000,6 +1018,35 @@ internal class PlayerScreenViewModel @Inject constructor(
                     _servers.emit(Async.Success(it))
                 }
             }
+        }
+    }
+
+    private suspend fun useHeldMetadata() {
+        val userId = userSessionDataStore.currentUserId.filterNotNull().first()
+
+        mediaMetadataHolder.get(ownerId = userId, media = currentMedia)?.let { _media.value = it }
+    }
+
+    private suspend fun loadMissingShow() {
+        val partial = currentMedia as? PartialMedia ?: return
+        if (!partial.isShow) return
+
+        val userId = userSessionDataStore.currentUserId.filterNotNull().first()
+        val canLoad = combine(
+            providerRepository.getProviderAsFlow(id = partial.providerId, ownerId = userId),
+            networkMonitor.isOnline,
+        ) { provider, isOnline ->
+            isOnline && provider?.plugin != null && provider.isMetadataEnabled
+        }.catch { errorLog(it) }
+
+        _media.value = awaitFullShow(media = partial, canLoad = canLoad) {
+            (getMediaMetadata(it).last() as? Async.Success)?.data
+        } ?: return
+
+        val episode = _uiState.value.currentEpisode
+        val nextEpisode = getNextEpisode(episode)
+        _uiState.update {
+            if (it.currentEpisode == episode) it.copy(nextEpisode = nextEpisode) else it
         }
     }
 

@@ -26,6 +26,7 @@ import com.flixclusive.data.database.repository.LibraryListRepository
 import com.flixclusive.data.database.repository.LibrarySort
 import com.flixclusive.data.database.repository.WatchProgressRepository
 import com.flixclusive.data.downloads.repository.MediaDownloadRepository
+import com.flixclusive.data.provider.MediaMetadataHolder
 import com.flixclusive.data.provider.repository.TrackerListRepository
 import com.flixclusive.domain.database.usecase.ToggleWatchProgressStatusUseCase
 import com.flixclusive.domain.provider.model.EpisodeWithProgress
@@ -98,6 +99,7 @@ class MediaScreenViewModel @AssistedInject constructor(
     private val syncFromScrobblers: SyncFromScrobblersUseCase,
     private val toggleMediaDownload: ToggleMediaDownloadUseCase,
     private val mediaDownloadRepository: MediaDownloadRepository,
+    private val mediaMetadataHolder: MediaMetadataHolder,
     @Assisted private val navArgMedia: MediaMetadata,
 ) : ViewModel() {
     @AssistedFactory
@@ -113,6 +115,13 @@ class MediaScreenViewModel @AssistedInject constructor(
 
     private val _metadata = MutableStateFlow<MediaMetadata?>(null)
     val metadata = _metadata.asStateFlow()
+
+    private val ownerId = userSessionDataStore.currentUserId
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null,
+        )
 
     private val _librarySheetQuery = MutableStateFlow("")
     val librarySheetQuery = _librarySheetQuery.asStateFlow()
@@ -521,6 +530,13 @@ class MediaScreenViewModel @AssistedInject constructor(
         _uiState.update {
             it.copy(selectedSeason = initialSelectedSeason)
         }
+    }
+
+    fun onOpenLinks() {
+        val userId = ownerId.value ?: return
+        val media = _metadata.value ?: return
+
+        mediaMetadataHolder.put(userId, media)
     }
 
     fun onRetry() {
