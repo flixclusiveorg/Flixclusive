@@ -18,6 +18,7 @@ import com.flixclusive.core.presentation.mobile.components.provider.ProviderInst
 import com.flixclusive.core.util.log.infoLog
 import com.flixclusive.core.util.log.warnLog
 import com.flixclusive.data.provider.repository.InstalledRepoRepository
+import com.flixclusive.data.provider.repository.ProviderRepository
 import com.flixclusive.domain.downloads.usecase.CancelDownloadUseCase
 import com.flixclusive.domain.provider.usecase.get.GetInstalledProviderUseCase
 import com.flixclusive.domain.provider.usecase.get.GetProviderFromRemoteUseCase
@@ -67,9 +68,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -84,6 +88,7 @@ import javax.inject.Inject
 internal class AddProviderViewModel @Inject constructor(
     private val userSessionDataStore: UserSessionDataStore,
     private val installedRepoRepository: InstalledRepoRepository,
+    private val providerRepository: ProviderRepository,
     private val getProviderFromRemote: GetProviderFromRemoteUseCase,
     private val getProviderMetadata: GetProviderMetadataUseCase,
     private val getProviderPlugin: GetProviderPluginUseCase,
@@ -164,6 +169,33 @@ internal class AddProviderViewModel @Inject constructor(
 
     init {
         initialize()
+        observeInstalledProviders()
+    }
+
+    private fun observeInstalledProviders() {
+        viewModelScope.launch {
+            val installedProviders = userSessionDataStore.currentUserId
+                .filterNotNull()
+                .flatMapLatest { providerRepository.getProvidersAsFlow(it) }
+
+            combine(
+                _availableProviders.filterIsInstance<Async.Success<PersistentList<ProviderItem>>>(),
+                installedProviders,
+            ) { available, _ -> available.data }
+                .collectLatest { providers -> providers.forEach { refreshInstallState(it.metadata) } }
+        }
+    }
+
+    private suspend fun refreshInstallState(provider: ProviderMetadata) {
+        val state = getInstallState(provider)
+        val isBusy = when (providerInstallStates[provider.id]) {
+            is ProviderInstallState.Installing, ProviderInstallState.Uninstalling -> true
+            else -> false
+        }
+
+        if (!isBusy) {
+            providerInstallStates[provider.id] = state
+        }
     }
 
     private suspend fun onUpdateProvider(provider: ProviderMetadata) {
