@@ -44,6 +44,8 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.flixclusive.core.strings.R as LocaleR
 
+private const val LOADING_ITEMS = 6
+
 @Destination<ExternalModuleGraph>
 @Composable
 internal fun CrossMatchOrderScreen(
@@ -86,7 +88,7 @@ private fun CrossMatchOrderScreenContent(
             .padding(innerPadding)
 
         when {
-            providers == null -> Unit
+            providers == null -> LoadingProviders(modifier = contentModifier)
 
             providers.isEmpty() -> {
                 EmptyDataMessage(
@@ -137,17 +139,12 @@ private fun ReorderableProviders(
 
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier,
     ) {
         item {
-            Text(
-                text = stringResource(R.string.cross_match_order_explanation),
-                style = MaterialTheme.typography.bodyMedium,
-                color = LocalContentColor.current.copy(0.6f),
-                modifier = Modifier.padding(horizontal = 5.dp),
-            )
+            OrderExplanation()
         }
 
         itemsIndexed(
@@ -187,6 +184,34 @@ private fun ReorderableProviders(
     }
 }
 
+@Composable
+private fun LoadingProviders(modifier: Modifier = Modifier) {
+    LazyColumn(
+        contentPadding = PaddingValues(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        userScrollEnabled = false,
+        modifier = modifier,
+    ) {
+        item {
+            OrderExplanation()
+        }
+
+        items(LOADING_ITEMS) {
+            CrossMatchOrderItemPlaceholder()
+        }
+    }
+}
+
+@Composable
+private fun OrderExplanation() {
+    Text(
+        text = stringResource(R.string.cross_match_order_explanation),
+        style = MaterialTheme.typography.bodyMedium,
+        color = LocalContentColor.current.copy(0.6f),
+        modifier = Modifier.padding(horizontal = 5.dp),
+    )
+}
+
 private fun <T> List<T>.move(from: Int, to: Int): List<T> =
     toMutableList().apply { add(to, removeAt(from)) }
 
@@ -216,6 +241,20 @@ private fun CrossMatchOrderScreenEmptyPreview() {
         Surface {
             CrossMatchOrderScreenContent(
                 providers = emptyList(),
+                onReorder = {},
+                onNavigateBack = {},
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun CrossMatchOrderScreenLoadingPreview() {
+    FlixclusiveTheme {
+        Surface {
+            CrossMatchOrderScreenContent(
+                providers = null,
                 onReorder = {},
                 onNavigateBack = {},
             )
