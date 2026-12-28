@@ -53,7 +53,6 @@ internal class MigrationV220(
             ProviderPreferences(
                 shouldWarnBeforeInstall = oldProviderPrefs.shouldWarnBeforeInstall,
                 isAutoUpdateEnabled = oldProviderPrefs.isAutoUpdateEnabled,
-                shouldAddDebugPrefix = oldProviderPrefs.shouldAddDebugPrefix,
                 providers = oldProviderPrefs.providers
             )
         )

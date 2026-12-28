@@ -6,10 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.turbine.test
 import com.flixclusive.core.common.dispatchers.AppDispatchers
 import com.flixclusive.core.database.entity.provider.InstalledProvider
-import com.flixclusive.core.datastore.DataStoreManager
 import com.flixclusive.core.datastore.UserSessionDataStore
-import com.flixclusive.core.datastore.model.user.ProviderPreferences
-import com.flixclusive.core.datastore.model.user.UserPreferences
 import com.flixclusive.core.testing.database.DatabaseTestDefaults
 import com.flixclusive.core.testing.dispatcher.DispatcherTestDefaults
 import com.flixclusive.core.testing.provider.ProviderTestDefaults
@@ -37,7 +34,6 @@ import java.io.File
 class InitializeProvidersUseCaseImplTest {
     private lateinit var initializeProvidersUseCase: InitializeProvidersUseCaseImpl
     private lateinit var context: Context
-    private lateinit var mockDataStoreManager: DataStoreManager
     private lateinit var mockLoadProviderUseCase: LoadProviderUseCase
 
     private lateinit var mockProviderRepository: ProviderRepository
@@ -57,7 +53,6 @@ class InitializeProvidersUseCaseImplTest {
     fun setup() {
         context = InstrumentationRegistry.getInstrumentation().context
         dummyProviderFile = getDummyProviderFile()
-        mockDataStoreManager = mockk()
         mockLoadProviderUseCase = mockk()
         mockProviderRepository = mockk(relaxed = true)
         mockInstalledRepoRepository = mockk(relaxed = true)
@@ -76,22 +71,8 @@ class InitializeProvidersUseCaseImplTest {
             userSessionDataStore = userSessionDataStore,
             providerRepository = mockProviderRepository,
             installedRepoRepository = mockInstalledRepoRepository,
-            dataStoreManager = mockDataStoreManager,
             appDispatchers = appDispatchers,
         )
-
-        // Setup default mock behavior
-        coEvery {
-            mockDataStoreManager.getUserPrefsAsFlow(UserPreferences.PROVIDER_PREFS_KEY, ProviderPreferences::class)
-        } returns flowOf(ProviderPreferences())
-
-        coEvery {
-            mockDataStoreManager.updateUserPrefs(
-                UserPreferences.PROVIDER_PREFS_KEY,
-                ProviderPreferences::class,
-                any(),
-            )
-        } returns Unit
     }
 
     @After
@@ -166,14 +147,6 @@ class InitializeProvidersUseCaseImplTest {
                 filePath = debugProviderFile.absolutePath,
                 isDebug = true,
             )
-
-            val preferencesWithDebugProvider = ProviderPreferences(
-                shouldAddDebugPrefix = true,
-            )
-
-            coEvery {
-                mockDataStoreManager.getUserPrefsAsFlow(UserPreferences.PROVIDER_PREFS_KEY, ProviderPreferences::class)
-            } returns flowOf(preferencesWithDebugProvider)
 
             val expectedDebugMetadata = debugMetadata.copy(
                 id = "${debugMetadata.id}-debug",

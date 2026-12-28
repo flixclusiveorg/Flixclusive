@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
 data class ProviderPreferences(
     val shouldWarnBeforeInstall: Boolean = true,
     val isAutoUpdateEnabled: Boolean = true,
+    @Deprecated("This field is no longer used, as debug providers always get the suffix.")
     val shouldAddDebugPrefix: Boolean = true,
     val crossMatchOrder: List<String> = emptyList(),
     val linksTimeoutSeconds: Int = 0,

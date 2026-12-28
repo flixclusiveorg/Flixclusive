@@ -4,10 +4,8 @@ import com.flixclusive.core.common.dispatchers.AppDispatchers
 import com.flixclusive.core.common.provider.ProviderConstants
 import com.flixclusive.core.common.provider.ProviderFile
 import com.flixclusive.core.database.entity.provider.InstalledProvider
-import com.flixclusive.core.datastore.DataStoreManager
 import com.flixclusive.core.datastore.UserSessionDataStore
 import com.flixclusive.core.datastore.model.user.ProviderPreferences
-import com.flixclusive.core.datastore.model.user.UserPreferences
 import com.flixclusive.core.util.log.errorLog
 import com.flixclusive.core.util.log.infoLog
 import com.flixclusive.core.util.log.warnLog
@@ -25,7 +23,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
@@ -42,7 +39,6 @@ import javax.inject.Inject
 //       This will be useful to show a notification or a dialog to the user
 //       to retry initialization of those providers.
 internal class InitializeProvidersUseCaseImpl @Inject constructor(
-    private val dataStoreManager: DataStoreManager,
     private val userSessionDataStore: UserSessionDataStore,
     private val loadProviderUseCase: LoadProviderUseCase,
     private val providerRepository: ProviderRepository,
@@ -99,11 +95,6 @@ internal class InitializeProvidersUseCaseImpl @Inject constructor(
 
         val repositoryDirectory = localDir.listFiles()
 
-        val addDebugSuffix = dataStoreManager
-            .getUserPrefsAsFlow(UserPreferences.PROVIDER_PREFS_KEY, ProviderPreferences::class)
-            .map { it.shouldAddDebugPrefix }
-            .first()
-
         repositoryDirectory?.forEach { subDirectory ->
             if (!subDirectory.isDirectory) return@forEach
 
@@ -146,10 +137,6 @@ internal class InitializeProvidersUseCaseImpl @Inject constructor(
                     .find {
                         it.buildUrl.endsWith(providerFile.name)
                     }?.let {
-                        if (!addDebugSuffix) {
-                            return@let it
-                        }
-
                         it.copy(
                             id = "${it.id}${ProviderPreferences.DEBUG_SUFFIX}",
                             name = "${it.name}${ProviderPreferences.DEBUG_SUFFIX}",
@@ -166,6 +153,11 @@ internal class InitializeProvidersUseCaseImpl @Inject constructor(
                         ownerId = userId,
                         id = metadata.id,
                     )?.provider
+                    ?: replaceUnsuffixedProvider(
+                        suffixedId = metadata.id,
+                        userId = userId,
+                        providerFile = providerFile,
+                    )
 
                 infoLog("New debug provider found: ${metadata.name}. Installing...")
                 providerRepository.install(
@@ -184,5 +176,22 @@ internal class InitializeProvidersUseCaseImpl @Inject constructor(
                 )
             }
         }
+    }
+
+    private suspend fun replaceUnsuffixedProvider(
+        suffixedId: String,
+        userId: String,
+        providerFile: File,
+    ): InstalledProvider? {
+        val unsuffixed = providerRepository
+            .getProvider(
+                ownerId = userId,
+                id = suffixedId.removeSuffix(ProviderPreferences.DEBUG_SUFFIX),
+            )?.provider
+            ?.takeIf { it.isDebug && it.filePath == providerFile.absolutePath }
+            ?: return null
+
+        providerRepository.uninstall(unsuffixed)
+        return unsuffixed.copy(id = suffixedId)
     }
 }

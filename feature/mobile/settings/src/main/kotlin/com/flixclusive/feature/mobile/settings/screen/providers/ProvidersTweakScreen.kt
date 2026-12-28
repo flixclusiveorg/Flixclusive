@@ -66,10 +66,6 @@ internal fun ProvidersTweakScreen(
                     onOpenCrossMatchOrder = navigator::navigateToCrossMatchOrderScreen,
                     onUpdatePreferences = viewModel::updateUserPrefs,
                 ),
-                getTestingTweaks(
-                    providerPreferences = { providerPreferences },
-                    onUpdatePreferences = viewModel::updateUserPrefs,
-                ),
                 getDataTweaks(
                     repositories = { repositories },
                     providers = { providers },
@@ -125,31 +121,6 @@ private fun getGeneralTweaks(
                 onTweaked = {
                     onUpdatePreferences { oldValue ->
                         oldValue.copy(shouldWarnBeforeInstall = it)
-                    }
-                },
-            ),
-        ),
-    )
-}
-
-@Composable
-private fun getTestingTweaks(
-    providerPreferences: () -> ProviderPreferences,
-    onUpdatePreferences: (suspend (oldValue: ProviderPreferences) -> ProviderPreferences) -> Unit,
-): TweakGroup {
-    val resources = LocalResources.current
-    return TweakGroup(
-        title = stringResource(LocaleR.string.test),
-        tweaks = persistentListOf(
-            TweakUI.SwitchTweak(
-                value = { providerPreferences().shouldAddDebugPrefix },
-                title = stringResource(LocaleR.string.add_debug_prefix),
-                description = {
-                    resources.getString(LocaleR.string.add_debug_prefix_settings_description)
-                },
-                onTweaked = {
-                    onUpdatePreferences { oldValue ->
-                        oldValue.copy(shouldAddDebugPrefix = it)
                     }
                 },
             ),
