@@ -30,6 +30,7 @@ import com.flixclusive.core.datastore.model.user.PlayerPreferences
 import com.flixclusive.core.datastore.model.user.SubtitlesPreferences
 import com.flixclusive.core.datastore.model.user.UserPreferences
 import com.flixclusive.core.navigation.navargs.PlaybackRequest
+import com.flixclusive.core.network.monitor.NetworkMonitor
 import com.flixclusive.core.presentation.player.AppDataSourceFactory
 import com.flixclusive.core.presentation.player.AppPlayer
 import com.flixclusive.core.presentation.player.model.track.PlayerServer
@@ -117,6 +118,7 @@ internal class PlayerScreenViewModel @Inject constructor(
     private val dataStoreManager: DataStoreManager,
     private val syncToScrobblers: SyncToScrobblersUseCase,
     private val playerDataSourceFactory: AppDataSourceFactory,
+    private val networkMonitor: NetworkMonitor,
     @param:ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -314,6 +316,8 @@ internal class PlayerScreenViewModel @Inject constructor(
         player.releaseMediaSession()
         super.onCleared()
     }
+
+    fun isOnline(): Boolean = networkMonitor.isOnlineNow()
 
     fun onServerChange(serverIndex: Int) {
         if (isLocalPlayback || changeServerJob?.isActive == true) return

@@ -154,6 +154,7 @@ private fun PlayerScreenBasePreview() {
                 subtitlesPreferences = subtitlePrefs,
                 servers = { servers },
                 currentServer = { currentServer },
+                isOnline = { true },
                 onServerChange = { onServerChange(it) },
                 onBack = { player.release() },
                 media = tvShow,

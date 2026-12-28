@@ -10,9 +10,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.listen
 import androidx.media3.common.util.UnstableApi
 import com.flixclusive.core.presentation.player.AppPlayer
-import com.flixclusive.core.presentation.player.AppPlayer.Companion.isPrepareNeeded
 import com.flixclusive.core.presentation.player.R
 import com.flixclusive.core.presentation.player.extensions.getDisplayMessage
+import com.flixclusive.core.presentation.player.extensions.isLiveError
+import com.flixclusive.core.presentation.player.extensions.isNetworkException
 import com.flixclusive.core.presentation.player.model.track.PlayerServer
 import com.flixclusive.core.presentation.player.ui.state.PlayerSnackbarState
 
@@ -22,6 +23,7 @@ fun AutoNextServerEffect(
     key: () -> String,
     currentServer: () -> Int,
     availableServers: () -> List<PlayerServer>,
+    isOnline: () -> Boolean,
     onServerChange: (Int) -> Unit,
     onServerFail: (String) -> Unit,
     player: AppPlayer,
@@ -31,7 +33,7 @@ fun AutoNextServerEffect(
     val resources = LocalResources.current
     val failedServers = remember { mutableSetOf<Int>() }
 
-    LaunchedEffect(player, key(), currentServer, availableServers, onServerChange, onServerFail) {
+    LaunchedEffect(player, key(), currentServer, availableServers, isOnline, onServerChange, onServerFail) {
         failedServers.clear()
         availableServers().forEachIndexed { i, server ->
             if (server.isDead) failedServers.add(i)
@@ -41,10 +43,13 @@ fun AutoNextServerEffect(
             if (!events.contains(Player.EVENT_PLAYER_ERROR)) return@listen
 
             val error = player.playerError ?: return@listen
-            if (isPrepareNeeded(error)) return@listen // Will be handled by [AppPlayer] itself
+            if (error.isLiveError()) return@listen // Will be handled by [AppPlayer] itself
 
             val message = error.getDisplayMessage().asString(context)
             snackbarState.showError("ERR [${error.errorCode}]: $message")
+
+            if (error.isNetworkException() && !isOnline()) return@listen
+
             val currentIndex = currentServer()
             failedServers += currentIndex
 

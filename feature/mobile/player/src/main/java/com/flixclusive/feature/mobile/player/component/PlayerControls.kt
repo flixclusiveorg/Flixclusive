@@ -114,6 +114,7 @@ internal fun PlayerControls(
     providers: () -> List<ProviderMetadata>,
     servers: () -> List<PlayerServer>,
     currentServer: () -> Int,
+    isOnline: () -> Boolean,
     onServerChange: (Int) -> Unit,
     onServerFail: (String) -> Unit,
     onProviderChange: (ProviderMetadata) -> Unit,
@@ -202,6 +203,7 @@ internal fun PlayerControls(
         player = player,
         availableServers = servers,
         currentServer = currentServer,
+        isOnline = isOnline,
         onServerChange = onServerChange,
         onServerFail = onServerFail,
         snackbarState = snackbarState

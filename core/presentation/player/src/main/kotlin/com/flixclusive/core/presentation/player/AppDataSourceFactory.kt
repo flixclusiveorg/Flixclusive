@@ -33,7 +33,7 @@ internal class AppDataSourceFactoryImpl @Inject constructor(
 ) : AppDataSourceFactory {
     private val httpDataSourceFactory by lazy {
         OkHttpDataSource
-            .Factory(client)
+            .Factory(client.newBuilder().addInterceptor(RetryBackoffInterceptor()).build())
             .setUserAgent(UserAgentManager.getRandomUserAgent())
     }
 

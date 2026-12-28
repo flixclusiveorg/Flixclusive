@@ -31,6 +31,8 @@ class MediaSourceManager(
     private val dataSourceFactory: AppDataSourceFactory,
     private val subtitleParserFactory: SubtitleParser.Factory,
 ) {
+    private val loadErrorHandlingPolicy = StreamLoadErrorHandlingPolicy()
+
     var currentMediaSource: MediaSource? = null
 
     fun createMediaSource(
@@ -60,16 +62,23 @@ class MediaSourceManager(
 
         return when {
             MimeTypeParser.isM3U8(server.url) -> {
-                HlsMediaSource.Factory(remoteDataSourceFactory).createMediaSource(mediaItem)
+                HlsMediaSource
+                    .Factory(remoteDataSourceFactory)
+                    .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+                    .createMediaSource(mediaItem)
             }
 
             server.url.contains(".mpd", ignoreCase = true) -> {
-                DashMediaSource.Factory(remoteDataSourceFactory).createMediaSource(mediaItem)
+                DashMediaSource
+                    .Factory(remoteDataSourceFactory)
+                    .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+                    .createMediaSource(mediaItem)
             }
 
             else -> {
                 ProgressiveMediaSource
                     .Factory(remoteDataSourceFactory, StreamExtractorsFactory())
+                    .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
                     .createMediaSource(mediaItem)
             }
         }
