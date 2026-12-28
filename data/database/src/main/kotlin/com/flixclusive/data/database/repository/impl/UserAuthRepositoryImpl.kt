@@ -3,8 +3,13 @@ package com.flixclusive.data.database.repository.impl
 import com.flixclusive.core.common.dispatchers.AppDispatchers
 import com.flixclusive.core.database.entity.user.User
 import com.flixclusive.core.datastore.UserSessionDataStore
+import com.flixclusive.core.util.log.errorLog
 import com.flixclusive.data.database.repository.UserAuthRepository
 import com.flixclusive.data.database.repository.UserRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -16,6 +21,33 @@ internal class UserAuthRepositoryImpl @Inject constructor(
     private val userSessionDataStore: UserSessionDataStore,
     private val appDispatchers: AppDispatchers,
 ) : UserAuthRepository {
+    private val _isSessionResolved = MutableStateFlow(false)
+    override val isSessionResolved: StateFlow<Boolean> = _isSessionResolved.asStateFlow()
+
+    override suspend fun resolveSession() {
+        withContext(appDispatchers.io) {
+            try {
+                val users = userRepository.observeUsers().first()
+
+                if (hasOldSession()) {
+                    restoreSession()
+                } else if (users.size == 1) {
+                    signIn(users.first())
+                } else {
+                    signOut()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorLog("Failed to resolve the user session")
+                errorLog(e)
+                runCatching { signOut() }.onFailure(::errorLog)
+            } finally {
+                _isSessionResolved.value = true
+            }
+        }
+    }
+
     override suspend fun restoreSession() {
         withContext(appDispatchers.io) {
             val savedUserId = userSessionDataStore.currentUserId.first()!!

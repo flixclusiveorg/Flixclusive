@@ -13,10 +13,8 @@ import com.flixclusive.core.util.network.okhttp.UserAgentManager
 import com.flixclusive.crash.GlobalCrashHandler
 import com.flixclusive.data.backup.work.AutoBackupScheduler
 import com.flixclusive.data.database.repository.UserAuthRepository
-import com.flixclusive.data.database.repository.UserRepository
 import com.flixclusive.data.provider.work.CacheCleanupScheduler
 import dagger.hilt.android.HiltAndroidApp
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import javax.inject.Inject
@@ -27,9 +25,6 @@ internal class FlixclusiveApplication :
     SingletonImageLoader.Factory {
     @Inject
     lateinit var userAuthRepository: UserAuthRepository
-
-    @Inject
-    lateinit var userRepository: UserRepository
 
     @Inject
     lateinit var appDispatchers: AppDispatchers
@@ -76,16 +71,7 @@ internal class FlixclusiveApplication :
                 UserAgentManager(client).loadLatestUserAgents()
             }
 
-            val users = userRepository.observeUsers().first()
-            val hasOldSession = userAuthRepository.hasOldSession()
-
-            if (hasOldSession) {
-                userAuthRepository.restoreSession()
-            } else if (users.size == 1) {
-                userAuthRepository.signIn(users.first())
-            } else {
-                userAuthRepository.signOut()
-            }
+            userAuthRepository.resolveSession()
         }
     }
 }

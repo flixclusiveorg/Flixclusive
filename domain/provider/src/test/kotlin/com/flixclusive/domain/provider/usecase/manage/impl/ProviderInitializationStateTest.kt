@@ -10,6 +10,7 @@ import com.flixclusive.data.provider.repository.ProviderResponseWrapper
 import com.flixclusive.domain.provider.usecase.manage.LoadProviderUseCase
 import com.flixclusive.domain.provider.usecase.manage.ProviderResult
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -28,7 +29,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import strikt.api.expectThat
+import strikt.assertions.isA
+import strikt.assertions.isEqualTo
 import strikt.assertions.isFalse
+import strikt.assertions.isNull
 import strikt.assertions.isTrue
 
 class ProviderInitializationStateTest {
@@ -91,6 +95,76 @@ class ProviderInitializationStateTest {
             runCatching { initializeProviders(skipLoading = true).collect() }
 
             expectThat(initializeProviders.isInitializing.value).isFalse()
+        }
+
+    @Test
+    fun `initialized user should be null during a load and set after it`() =
+        runTest(testDispatcher) {
+            backgroundScope.launch { initializeProviders().collect() }
+            runCurrent()
+
+            expectThat(initializeProviders.initializedUserId.value).isNull()
+
+            loadGate.complete(ProviderResult.Success(provider = mockk()))
+            runCurrent()
+
+            expectThat(initializeProviders.initializedUserId.value).isEqualTo(OWNER_ID)
+        }
+
+    @Test
+    fun `initialized user should be set and loading should end when it fails`() =
+        runTest(testDispatcher) {
+            coEvery { providerRepository.getProviders(OWNER_ID) } throws IllegalStateException()
+
+            val result = runCatching { initializeProviders().collect() }
+
+            expectThat(result.exceptionOrNull()).isA<IllegalStateException>()
+            expectThat(initializeProviders.initializedUserId.value).isEqualTo(OWNER_ID)
+            expectThat(initializeProviders.isLoading.value).isFalse()
+        }
+
+    @Test
+    fun `initialized user should stay null when the load is cancelled`() =
+        runTest(testDispatcher) {
+            val job = launch { initializeProviders().collect() }
+            runCurrent()
+
+            job.cancel()
+            runCurrent()
+
+            expectThat(initializeProviders.initializedUserId.value).isNull()
+            expectThat(initializeProviders.isLoading.value).isFalse()
+            expectThat(initializeProviders.isInitializing.value).isFalse()
+        }
+
+    @Test
+    fun `a concurrent call should wait for the running load and not load twice`() =
+        runTest(testDispatcher) {
+            val first = launch { initializeProviders().collect() }
+            runCurrent()
+            val second = launch { initializeProviders(skipLoading = true).collect() }
+            runCurrent()
+
+            expectThat(second.isCompleted).isFalse()
+            expectThat(initializeProviders.isLoading.value).isTrue()
+
+            loadGate.complete(ProviderResult.Success(provider = mockk()))
+            runCurrent()
+
+            expectThat(first.isCompleted).isTrue()
+            expectThat(second.isCompleted).isTrue()
+            coVerify(exactly = 1) { providerRepository.getProviders(OWNER_ID) }
+        }
+
+    @Test
+    fun `a later call should load again`() =
+        runTest(testDispatcher) {
+            loadGate.complete(ProviderResult.Success(provider = mockk()))
+
+            initializeProviders().collect()
+            initializeProviders(skipLoading = true).collect()
+
+            coVerify(exactly = 2) { providerRepository.getProviders(OWNER_ID) }
         }
 
     private companion object {

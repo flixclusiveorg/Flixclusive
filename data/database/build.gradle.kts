@@ -15,6 +15,8 @@ dependencies {
     implementation(libs.stubs.model.media)
     implementation(libs.stubs.util)
 
+    testImplementation(projects.coreTesting)
+
     androidTestImplementation(libs.room.runtime)
     androidTestImplementation(libs.room.testing)
     androidTestImplementation(libs.room.ktx)

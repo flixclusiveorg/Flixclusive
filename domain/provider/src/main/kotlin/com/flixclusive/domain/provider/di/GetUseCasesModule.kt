@@ -28,6 +28,8 @@ import com.flixclusive.domain.provider.usecase.get.impl.GetProviderPluginUseCase
 import com.flixclusive.domain.provider.usecase.get.impl.GetRepositoryUseCaseImpl
 import com.flixclusive.domain.provider.usecase.get.impl.GetSeasonWithWatchProgressUseCaseImpl
 import com.flixclusive.domain.provider.usecase.get.impl.GetTrackerProvidersUseCaseImpl
+import com.flixclusive.domain.provider.usecase.startup.ObserveStartupStateUseCase
+import com.flixclusive.domain.provider.usecase.startup.impl.ObserveStartupStateUseCaseImpl
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -86,4 +88,7 @@ internal abstract class GetUseCasesModule {
     abstract fun bindGetCrossMatchProvidersUseCase(
         impl: GetCrossMatchProvidersUseCaseImpl,
     ): GetCrossMatchProvidersUseCase
+
+    @Binds
+    abstract fun bindObserveStartupStateUseCase(impl: ObserveStartupStateUseCaseImpl): ObserveStartupStateUseCase
 }
