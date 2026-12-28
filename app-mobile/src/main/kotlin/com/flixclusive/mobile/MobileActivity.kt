@@ -1,5 +1,6 @@
 package com.flixclusive.mobile
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,9 +19,12 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.flixclusive.BuildConfig
 import com.flixclusive.R
+import com.flixclusive.core.navigation.deeplink.parseDeepLink
+import com.flixclusive.core.presentation.common.extensions.showToast
 import com.flixclusive.core.presentation.mobile.theme.FlixclusiveTheme
 import com.flixclusive.core.util.android.notify
 import com.flixclusive.domain.provider.usecase.updater.UpdateProviderUseCase
+import com.flixclusive.mobile.deeplink.shouldAcceptIntent
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -31,11 +35,17 @@ internal class MobileActivity : ComponentActivity() {
     private val viewModel: MobileAppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val launchIntent = intent
+        intent = Intent(this, MobileActivity::class.java)
+
         WindowCompat.setDecorFitsSystemWindows(window, false)
         super.onCreate(savedInstanceState)
         if (BuildConfig.DEBUG) {
             Composer.setDiagnosticStackTraceMode(ComposeStackTraceMode.SourceInformation)
         }
+
+        receiveDeepLink(launchIntent, isRestored = savedInstanceState != null)
+        addOnNewIntentListener { receiveDeepLink(it, isRestored = false) }
 
         observeProviderUpdateInfo()
         resumeInterruptedDownloads()
@@ -58,6 +68,18 @@ internal class MobileActivity : ComponentActivity() {
         viewModel.hideWebViewDriver()
         viewModel.onReleasePlayerCache()
         super.onDestroy()
+    }
+
+    private fun receiveDeepLink(intent: Intent, isRestored: Boolean) {
+        if (!shouldAcceptIntent(intent.action, intent.flags, isRestored)) return
+
+        val uri = intent.dataString.orEmpty()
+        if (parseDeepLink(uri) == null) {
+            showToast(getString(R.string.deep_link_invalid))
+            return
+        }
+
+        viewModel.onReceiveDeepLink(uri)
     }
 
     /** Picks downloads back up after a force close. Gated on STARTED rather than run straight from

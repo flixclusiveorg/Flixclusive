@@ -45,19 +45,27 @@
             android:resizeableActivity="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.Flixclusive.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <intent-filter android:label="Flixclusive Provider">
+            <intent-filter android:label="@string/app_name">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="flixclusive"
-                        android:host="provider" />
+                <data android:scheme="flixclusive" />
+                <data android:host="media" />
+                <data android:host="play" />
+                <data android:host="provider" />
+                <data android:host="repository" />
+                <data android:host="home" />
+                <data android:host="search" />
+                <data android:host="library" />
+                <data android:host="downloads" />
+                <data android:host="settings" />
             </intent-filter>
         </activity>
 

@@ -3,5 +3,9 @@
     <string name="outdated_providers">The following providers are outdated: %1$s.</string>
     <string name="updated_providers">The following providers have been updated: %1$s.</string>
     <string name="deep_link_provider_not_installed">The provider this link needs is not installed.</string>
-    <string name="deep_link_missing_title">Couldn\'t open this link. It has no title and its provider has details turned off.</string>
+    <string name="deep_link_missing_title">This link needs a title to open.</string>
+    <string name="deep_link_invalid">This link isn\'t valid.</string>
+    <string name="deep_link_opening">Opening link…</string>
+    <string name="deep_link_add_repository_title">Add this repository?</string>
+    <string name="deep_link_add_repository_message">This link wants to add %1$s to your provider repositories. Adding a repository doesn\'t install anything.</string>
 </resources>

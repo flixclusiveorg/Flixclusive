@@ -17,6 +17,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withStarted
 import androidx.navigation.NavBackStackEntry
 import com.flixclusive.core.navigation.navargs.PlaybackRequest
 import com.flixclusive.core.presentation.common.extensions.getActivity
@@ -41,6 +43,7 @@ internal fun PlayerSplashScreen(
     navigator: NavigatorPlayerSplashScreen,
 ) {
     val activity = LocalContext.current.getActivity<ComponentActivity>()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     BackHandler {
         // No-op to disable back navigation while on the splash screen
@@ -48,9 +51,11 @@ internal fun PlayerSplashScreen(
 
     LaunchedEffect(Unit) {
         delay(700L.milliseconds)
-        activity.toggleSystemBars(isVisible = false)
+        lifecycle.withStarted { activity.toggleSystemBars(isVisible = false) }
         delay(600L.milliseconds)
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        lifecycle.withStarted {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         delay(600L.milliseconds)
         navigator.navigateToPlayerScreen(args.request)
     }
