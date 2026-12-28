@@ -17,6 +17,9 @@ import com.flixclusive.core.presentation.player.extensions.isLiveError
 import com.flixclusive.core.presentation.player.extensions.isNetworkException
 import com.flixclusive.core.presentation.player.model.track.PlayerServer
 import com.flixclusive.core.presentation.player.ui.state.PlayerSnackbarState
+import kotlin.math.abs
+
+private const val MIN_PROGRESS_BETWEEN_RETRIES_MS = 30_000L
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -40,6 +43,7 @@ fun AutoNextServerEffect(
 
     LaunchedEffect(player, key()) {
         val failedServers = mutableSetOf<String>()
+        val retryPositions = mutableMapOf<String, Long>()
 
         player.listen { events ->
             if (!events.contains(Player.EVENT_PLAYER_ERROR)) return@listen
@@ -47,18 +51,34 @@ fun AutoNextServerEffect(
             val error = player.playerError ?: return@listen
             if (error.isLiveError()) return@listen // Will be handled by [AppPlayer] itself
 
+            val erroredServer = latestCurrentServer()
+            val isNetworkError = error.isNetworkException()
+            val isOffline = isNetworkError && !latestIsOnline()
+
+            if (isNetworkError && !isOffline && erroredServer != null) {
+                val lastRetryPosition = retryPositions[erroredServer]
+                val canRetry = lastRetryPosition == null ||
+                    abs(currentPosition - lastRetryPosition) > MIN_PROGRESS_BETWEEN_RETRIES_MS
+
+                if (canRetry) {
+                    retryPositions[erroredServer] = currentPosition
+                    snackbarState.showMessage(resources.getString(R.string.network_failure_message))
+                    prepare()
+                    return@listen
+                }
+            }
+
             val message = error.getDisplayMessage().asString(context)
             snackbarState.showError("ERR [${error.errorCode}]: $message")
 
-            if (error.isNetworkException() && !latestIsOnline()) return@listen
+            if (isOffline || erroredServer == null) return@listen
 
-            val failedServer = latestCurrentServer() ?: return@listen
-            failedServers += failedServer
-            latestOnServerFail(failedServer)
+            failedServers += erroredServer
+            latestOnServerFail(erroredServer)
 
             val servers = latestAvailableServers()
             val nextIndex = servers.getNextAvailableServerIndex(
-                currentServer = failedServer,
+                currentServer = erroredServer,
                 failedServers = failedServers
             )
 
