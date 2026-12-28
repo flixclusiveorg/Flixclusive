@@ -22,6 +22,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +41,7 @@ import com.flixclusive.core.presentation.mobile.components.NetworkMonitorSnackba
 import com.flixclusive.core.presentation.mobile.components.provider.ProviderCrashBottomSheet
 import com.flixclusive.core.presentation.mobile.util.LocalGlobalScaffoldPadding
 import com.flixclusive.core.presentation.mobile.util.PipModeUtil.rememberIsInPipMode
+import com.flixclusive.feature.splashScreen.component.LoadingTag
 import com.flixclusive.mobile.component.BottomBar
 import com.flixclusive.mobile.component.WebViewDriverDialog
 import com.flixclusive.navigation.AppNavHost
@@ -68,10 +70,31 @@ import kotlinx.coroutines.FlowPreview
 import kotlin.system.exitProcess
 import com.flixclusive.core.strings.R as LocaleR
 
+@Composable
+internal fun MobileActivity.MobileApp(viewModel: MobileAppViewModel) {
+    val gate by viewModel.gate.collectAsStateWithLifecycle()
+
+    val stackStateHolder = rememberSaveableStateHolder()
+
+    if (gate == StartupGate.HOLD) {
+        LoadingTag()
+    } else {
+        val stackGeneration = viewModel.stackGeneration
+
+        LaunchedEffect(stackGeneration) {
+            repeat(stackGeneration) { stackStateHolder.removeState(it) }
+        }
+
+        stackStateHolder.SaveableStateProvider(stackGeneration) {
+            MobileAppContent(viewModel)
+        }
+    }
+}
+
 @SuppressLint("DiscouragedApi", "UnusedMaterial3ScaffoldPaddingParameter")
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
-internal fun MobileActivity.MobileApp(viewModel: MobileAppViewModel) {
+private fun MobileActivity.MobileAppContent(viewModel: MobileAppViewModel) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -102,16 +125,6 @@ internal fun MobileActivity.MobileApp(viewModel: MobileAppViewModel) {
 
     LaunchedEffect(currentSelectedScreen) {
         useBottomBar = shouldHideBottomBar(route = currentSelectedScreen)
-    }
-
-    LaunchedEffect(uiState.isLoadingProviders) {
-        if (uiState.isLoadingProviders && currentSelectedScreen != SplashScreenDestination) {
-            destinationsNavigator.navigate(SplashScreenDestination) {
-                popUpTo(AppGraph) {
-                    inclusive = true
-                }
-            }
-        }
     }
 
     LaunchedEffect(isConnectedAtNetwork) {

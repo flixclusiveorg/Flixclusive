@@ -3,25 +3,29 @@ package com.flixclusive.mobile
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.util.fastFilteredMap
 import androidx.compose.ui.util.fastMap
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flixclusive.core.common.dispatchers.AppDispatchers
 import com.flixclusive.core.common.provider.ProviderWithThrowable
 import com.flixclusive.core.datastore.DataStoreManager
-import com.flixclusive.core.datastore.UserSessionDataStore
 import com.flixclusive.core.datastore.model.user.ProviderPreferences
 import com.flixclusive.core.datastore.model.user.UserPreferences
 import com.flixclusive.core.network.monitor.NetworkMonitor
 import com.flixclusive.core.presentation.player.PlayerCache
+import com.flixclusive.core.util.log.errorLog
 import com.flixclusive.core.util.log.infoLog
 import com.flixclusive.core.util.webview.WebViewDriverManager
 import com.flixclusive.domain.downloads.controller.MediaDownloadController
 import com.flixclusive.domain.provider.usecase.manage.InitializeProvidersUseCase
 import com.flixclusive.domain.provider.usecase.manage.ProviderResult
+import com.flixclusive.domain.provider.usecase.startup.ObserveStartupStateUseCase
+import com.flixclusive.domain.provider.usecase.startup.StartupState
 import com.flixclusive.domain.provider.usecase.updater.CheckOutdatedProviderResult
 import com.flixclusive.domain.provider.usecase.updater.CheckOutdatedProviderUseCase
 import com.flixclusive.domain.provider.usecase.updater.UpdateProviderUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,8 +33,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -50,15 +54,31 @@ internal sealed class ProviderUpdateInfo {
 @HiltViewModel
 internal class MobileAppViewModel @Inject constructor(
     private val dataStoreManager: DataStoreManager,
-    private val userSessionDataStore: UserSessionDataStore,
     private val appDispatchers: AppDispatchers,
     private val playerCache: PlayerCache,
     private val mediaDownloadController: MediaDownloadController,
     private val initializeProviders: InitializeProvidersUseCase,
     private val checkOutdatedProviders: CheckOutdatedProviderUseCase,
     private val updateProvider: UpdateProviderUseCase,
+    private val savedStateHandle: SavedStateHandle,
+    observeStartupState: ObserveStartupStateUseCase,
     networkMonitor: NetworkMonitor,
 ) : ViewModel() {
+    private val isRestored = savedStateHandle.get<Boolean>(HAS_LAUNCHED_KEY) == true
+
+    val startupState: StateFlow<StartupState> = observeStartupState()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = StartupState.RestoringSession,
+        )
+
+    private val _gate = MutableStateFlow(resolveStartupGate(isRestored, StartupState.RestoringSession))
+    val gate: StateFlow<StartupGate> = _gate.asStateFlow()
+
+    val stackGeneration: Int
+        get() = savedStateHandle[STACK_GENERATION_KEY] ?: 0
+
     private val _uiState = MutableStateFlow(MobileAppUiState())
     val uiState: StateFlow<MobileAppUiState> = _uiState.asStateFlow()
 
@@ -99,21 +119,47 @@ internal class MobileAppViewModel @Inject constructor(
 //        )
 
     init {
+        savedStateHandle[HAS_LAUNCHED_KEY] = true
+
+        viewModelScope.launch { openGate() }
+
         viewModelScope.launch {
-            val userId = userSessionDataStore.currentUserId.filterNotNull().first()
-
-            launch {
-                initializeProviders.isLoading.collect { isLoading ->
-                    _uiState.update { it.copy(isLoadingProviders = isLoading) }
-                }
+            initializeProviders.isLoading.collect { isLoading ->
+                _uiState.update { it.copy(isLoadingProviders = isLoading) }
             }
+        }
 
-            // Ensure that the onboarding process has been completed before loading providers for the first time
-            dataStoreManager.getSystemPrefs().first { prefs -> !prefs.isFirstTimeUserLaunch }
-
-            infoLog("Loading $userId's providers for the first time...")
-            initProviders()
+        viewModelScope.launch {
+            loadInitialProviders()
             updateProviders()
+        }
+    }
+
+    private suspend fun openGate() {
+        val openedGate = startupState
+            .map { resolveStartupGate(isRestored, it) }
+            .first { it != StartupGate.HOLD }
+
+        if (openedGate == StartupGate.OPEN_DISCARDING_STACK) {
+            savedStateHandle[STACK_GENERATION_KEY] = stackGeneration + 1
+        }
+
+        _gate.value = openedGate
+    }
+
+    private suspend fun loadInitialProviders() {
+        val state = startupState.first { it is StartupState.LoadingProviders || it is StartupState.Ready }
+        if (state !is StartupState.LoadingProviders) return
+        if (initializeProviders.initializedUserId.value == state.userId) return
+
+        infoLog("Loading ${state.userId}'s providers for the first time...")
+        try {
+            initProviders()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errorLog("Failed to load ${state.userId}'s providers")
+            errorLog(e)
         }
     }
 
@@ -214,6 +260,9 @@ internal class MobileAppViewModel @Inject constructor(
         }
     }
 }
+
+private const val HAS_LAUNCHED_KEY = "has_launched"
+private const val STACK_GENERATION_KEY = "stack_generation"
 
 @Stable
 internal data class MobileAppUiState(
