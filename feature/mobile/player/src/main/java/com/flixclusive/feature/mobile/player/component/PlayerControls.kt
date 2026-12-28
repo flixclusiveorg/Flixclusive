@@ -233,6 +233,15 @@ internal fun PlayerControls(
         )
     }
 
+    val isPanelUnavailable = (uiMode.isEpisodes && seasons().isEmpty()) ||
+        (uiMode.isServers && currentProvider() == null)
+
+    LaunchedEffect(isPanelUnavailable) {
+        if (isPanelUnavailable) {
+            uiMode = UiMode.NONE
+        }
+    }
+
     LaunchedEffect(
         isInPipMode,
         uiMode,
@@ -439,7 +448,7 @@ internal fun PlayerControls(
                             uiMode = uiMode,
                             onNext = onNext,
                             onToggleUiPanel = { uiMode = it },
-                            onShowEpisodesPanel = currentEpisode?.let {
+                            onShowEpisodesPanel = currentEpisode?.takeIf { seasons().isNotEmpty() }?.let {
                                 { uiMode = UiMode.EPISODES }
                             },
                             // No servers/providers to switch between for local playback.

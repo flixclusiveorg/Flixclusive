@@ -274,6 +274,11 @@ internal class MediaLinksBottomSheetViewModel @Inject constructor(
                             }
                         }
                     }
+            } else {
+                mediaMetadataHolder.put(
+                    ownerId = userSessionDataStore.currentUserId.filterNotNull().first(),
+                    media = metadata,
+                )
             }
 
             if (metadata is PartialMedia) {
@@ -281,10 +286,6 @@ internal class MediaLinksBottomSheetViewModel @Inject constructor(
                 return@launch
             }
 
-            mediaMetadataHolder.put(
-                ownerId = userSessionDataStore.currentUserId.filterNotNull().first(),
-                media = metadata,
-            )
             _uiState.update { it.copy(metadata = metadata) }
 
             var episodeToLoad = args.episode
