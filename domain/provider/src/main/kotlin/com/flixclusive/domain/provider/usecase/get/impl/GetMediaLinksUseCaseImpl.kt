@@ -4,7 +4,11 @@ import android.content.Context
 import com.flixclusive.core.common.dispatchers.AppDispatchers
 import com.flixclusive.core.common.locale.UiText
 import com.flixclusive.core.common.provider.LoadLinksState
+import com.flixclusive.core.datastore.DataStoreManager
+import com.flixclusive.core.datastore.DataStoreManager.Companion.getUserPrefs
 import com.flixclusive.core.datastore.UserSessionDataStore
+import com.flixclusive.core.datastore.model.user.ProviderPreferences
+import com.flixclusive.core.datastore.model.user.UserPreferences
 import com.flixclusive.core.util.coroutines.mapAsync
 import com.flixclusive.core.util.exception.safeCall
 import com.flixclusive.core.util.log.errorLog
@@ -16,13 +20,14 @@ import com.flixclusive.domain.provider.R
 import com.flixclusive.domain.provider.usecase.get.GetMediaLinksUseCase
 import com.flixclusive.domain.provider.util.extensions.sendCrossMatchingMessage
 import com.flixclusive.domain.provider.util.extensions.sendExtractingLinksMessage
+import com.flixclusive.domain.provider.util.sortedByCrossMatchOrder
+import com.flixclusive.domain.provider.util.toCrossMatchCandidate
 import com.flixclusive.model.media.MediaMetadata
 import com.flixclusive.model.media.Show
 import com.flixclusive.model.media.common.tv.Episode
 import com.flixclusive.model.media.common.tv.Season
 import com.flixclusive.provider.capability.CrossMatchProviderApi
 import com.flixclusive.provider.capability.MediaLinkProviderApi
-import com.flixclusive.provider.capability.MediaLinkType
 import com.flixclusive.provider.capability.MediaMetadataProviderApi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.async
@@ -39,6 +44,7 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val mediaLinksRepository: MediaLinksRepository,
     private val userSessionDataStore: UserSessionDataStore,
+    private val dataStoreManager: DataStoreManager,
     private val providerRepository: ProviderRepository,
     private val appDispatchers: AppDispatchers,
 ) : GetMediaLinksUseCase {
@@ -132,33 +138,24 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
 
         send(LoadLinksState.Fetching(R.string.label_check_cross_match_providers))
         val providersMap = providers.associateBy { it.id }
-        val combinedApis = providersMap.mapNotNull { (_, value) ->
-            if (value.id == provider.id) return@mapNotNull null
-            if (!value.isCrossMatchEnabled || !value.isMediaLinkEnabled) return@mapNotNull null
+        val crossMatchOrder = dataStoreManager
+            .getUserPrefs<ProviderPreferences>(UserPreferences.PROVIDER_PREFS_KEY)
+            .crossMatchOrder
+        val candidates = providers
+            .filter { it.id != provider.id }
+            .mapNotNull { it.toCrossMatchCandidate(context) }
+            .sortedByCrossMatchOrder(crossMatchOrder) { it.metadata.id }
 
-            val plugin = value.plugin
-            val metadata = value.metadata
-            if (metadata == null || plugin == null) return@mapNotNull null
-
-            val crossMatchApi = plugin.getCrossMatchApi(context) ?: return@mapNotNull null
-            val mediaLinkApi = plugin.getMediaLinkApi(context) ?: return@mapNotNull null
-
-            Triple(metadata, crossMatchApi, mediaLinkApi)
-        }
-
-        if (combinedApis.isEmpty()) {
+        if (candidates.isEmpty()) {
             warnLog("Failed to fetch media links: no cross-matcher API found among enabled providers")
             send(LoadLinksState.Unavailable())
             return@channelFlow
         }
 
-        val subtitlesOnlyApi = combinedApis.filter { (_, _, mediaLinkApi) ->
-            mediaLinkApi.supportedLinkTypes.size == 1 &&
-                mediaLinkApi.supportedLinkTypes.contains(MediaLinkType.SUBTITLES)
-        }
+        val (subtitleProviders, streamProviders) = candidates.partition { it.isSubtitlesOnly }
 
         val subtitlesFetchJob = async {
-            subtitlesOnlyApi.mapAsync { (providerMeta, crossMatcherApi, mediaLinkApi) ->
+            subtitleProviders.mapAsync { (providerMeta, crossMatcherApi, mediaLinkApi) ->
                 val crossMatchedMedia = getCrossMatchedMedia(media, crossMatcherApi)
                 if (crossMatchedMedia == null) {
                     warnLog(
@@ -204,7 +201,6 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
         }
 
         val streamsFetchJob = async {
-            val streamProviders = combinedApis - subtitlesOnlyApi.toSet()
             streamProviders.forEach { (providerMeta, crossMatcherApi, mediaLinkApi) ->
                 sendCrossMatchingMessage(providerMeta)
 
