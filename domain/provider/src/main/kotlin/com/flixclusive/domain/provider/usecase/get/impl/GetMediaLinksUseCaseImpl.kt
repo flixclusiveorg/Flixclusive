@@ -137,15 +137,6 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
             }
         }
 
-        if (media.externalIds.isEmpty()) {
-            send(
-                LoadLinksState.Unavailable(
-                    UiText.from(R.string.no_links_loaded_format_message, provider?.name ?: media.providerId),
-                ),
-            )
-            return@channelFlow
-        }
-
         send(LoadLinksState.Fetching(R.string.label_check_cross_match_providers))
         val providersMap = providers.associateBy { it.id }
         val candidates = providers
@@ -359,16 +350,16 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
         crossMatcherApi: CrossMatchProviderApi,
     ): MediaMetadata? {
         try {
-            var crossMatchedMedia = crossMatcherApi.getById(
-                mediaType = media.type,
-                sourceIds = media.externalIds
-            )
-
-            if (crossMatchedMedia == null) {
-                crossMatchedMedia = crossMatcherApi.getByFuzzy(media)
+            val matchedById = if (media.externalIds.isNotEmpty()) {
+                crossMatcherApi.getById(
+                    mediaType = media.type,
+                    sourceIds = media.externalIds
+                )
+            } else {
+                null
             }
 
-            return crossMatchedMedia
+            return matchedById ?: crossMatcherApi.getByFuzzy(media)
         } catch (e: Throwable) {
             errorLog("Cross-matching failed for media ${media.title} (${media.id})}")
             errorLog(e)

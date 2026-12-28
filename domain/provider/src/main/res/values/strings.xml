@@ -6,7 +6,6 @@
     <string name="failed_to_fetch_season_message">Failed to fetch season %1$d</string>
     <string name="invalid_repository">Invalid repository</string>
     <string name="invalid_repository_url">Repository URL is invalid</string>
-    <string name="no_links_loaded_format_message">No links loaded from %1$s</string>
     <string name="provider_already_exists">Provider with name %1$s already exists</string>
     <string name="provider_file_not_found">Provider file not found for %1$s.</string>
     <string name="provider_not_found_message">Provider is not available or has been removed</string>

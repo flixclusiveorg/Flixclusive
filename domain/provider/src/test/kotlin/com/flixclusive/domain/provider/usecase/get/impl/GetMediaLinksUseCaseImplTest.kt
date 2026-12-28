@@ -295,6 +295,18 @@ class GetMediaLinksUseCaseImplTest {
             coVerify(exactly = 1) { a.crossMatch.getByFuzzy(any()) }
         }
 
+    @Test
+    fun `fallback should use fuzzy matching when the title has no external ids`() =
+        runTest(testDispatcher) {
+            val a = FakeProvider("a")
+            install(FakeProvider(movie.providerId), a)
+
+            useCase(movie, null).toList()
+
+            coVerify(exactly = 1) { a.crossMatch.getByFuzzy(movie) }
+            coVerify(exactly = 0) { a.crossMatch.getById(any(), any()) }
+        }
+
     private val fallbackMovie = movie.copy(externalIds = mapOf(MediaIdSource.TMDB to "1"))
 
     private fun install(own: FakeProvider, vararg others: FakeProvider) {
