@@ -54,6 +54,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.flixclusive.core.common.domain.Async
+import com.flixclusive.core.common.domain.Async.Companion.AsyncAnimatedContent
 import com.flixclusive.core.common.provider.ProviderWithThrowable
 import com.flixclusive.core.presentation.common.util.DummyDataForPreview
 import com.flixclusive.core.presentation.common.util.ViewModelUtil.activityHiltViewModel
@@ -78,8 +80,6 @@ import com.flixclusive.core.strings.R as LocaleR
 
 private val FabButtonSize = 56.dp
 private const val LOADING_ITEMS = 8
-
-private enum class ProvidersListState { Loading, Empty, Loaded }
 
 private fun Context.getHelpGuideTexts() = resources.getStringArray(LocaleR.array.providers_screen_help)
 
@@ -117,7 +117,7 @@ internal fun ProviderManagerScreen(
 private fun ProviderManagerScreenContent(
     uiState: ProviderManageUiState,
     isFirstTimeOnProvidersScreen: Boolean,
-    providers: () -> List<ProviderWithCapabilities>?,
+    providers: () -> Async<List<ProviderWithCapabilities>>,
     searchQuery: () -> String,
     onQueryChange: (String) -> Unit,
     goBack: () -> Unit,
@@ -146,15 +146,8 @@ private fun ProviderManagerScreenContent(
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     var isFabExpanded by remember { mutableStateOf(false) }
 
-    val listState by remember {
-        derivedStateOf {
-            val items = providers()
-            when {
-                items == null -> ProvidersListState.Loading
-                items.isEmpty() -> ProvidersListState.Empty
-                else -> ProvidersListState.Loaded
-            }
-        }
+    val hasProviders by remember {
+        derivedStateOf { (providers() as? Async.Success)?.data?.isNotEmpty() == true }
     }
 
     LaunchedEffect(scrollBehavior.state.heightOffset) {
@@ -177,7 +170,7 @@ private fun ProviderManagerScreenContent(
             )
         },
         floatingActionButton = {
-            if (listState == ProvidersListState.Loaded) {
+            if (hasProviders) {
                 ExtendedFloatingActionButton(
                     onClick = openAddProviderScreen,
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -204,27 +197,32 @@ private fun ProviderManagerScreenContent(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            AnimatedContent(
-                targetState = listState,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                modifier = Modifier.fillMaxSize(),
-            ) { state ->
-                when (state) {
-                    ProvidersListState.Loading -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(getAdaptiveDp(300.dp)),
-                            contentPadding = PaddingValues(horizontal = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(15.dp),
-                            userScrollEnabled = false,
-                        ) {
-                            items(LOADING_ITEMS) {
-                                ProviderCardPlaceholder()
-                            }
+            AsyncAnimatedContent(
+                targetState = providers(),
+                loadingContent = {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(getAdaptiveDp(300.dp)),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(15.dp),
+                        userScrollEnabled = false,
+                    ) {
+                        items(LOADING_ITEMS) {
+                            ProviderCardPlaceholder()
                         }
                     }
-
-                    ProvidersListState.Empty -> {
+                },
+                errorContent = { failure ->
+                    EmptyDataMessage(description = failure.message.asString())
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) { items ->
+                AnimatedContent(
+                    targetState = items().isEmpty(),
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    modifier = Modifier.fillMaxSize(),
+                ) { isEmpty ->
+                    if (isEmpty) {
                         EmptyDataMessage(
                             description = stringResource(LocaleR.string.empty_providers_list_message),
                         ) {
@@ -242,9 +240,7 @@ private fun ProviderManagerScreenContent(
                                 }
                             }
                         }
-                    }
-
-                    ProvidersListState.Loaded -> {
+                    } else {
                         LazyVerticalGrid(
                             state = lazyGridState,
                             columns = GridCells.Adaptive(getAdaptiveDp(300.dp)),
@@ -257,7 +253,7 @@ private fun ProviderManagerScreenContent(
                             horizontalArrangement = Arrangement.spacedBy(15.dp),
                         ) {
                             items(
-                                items = providers().orEmpty(),
+                                items = items(),
                                 key = { item -> item.id },
                             ) { provider ->
                                 ProviderCard(
@@ -384,11 +380,13 @@ private fun ProviderManagerScreenBasePreview() {
                 uiState = uiState,
                 isFirstTimeOnProvidersScreen = false,
                 providers = {
-                    if (query.isNotBlank() && uiState.isSearching) {
-                        list.filter { it.name.contains(query, true) }
-                    } else {
-                        list
-                    }
+                    Async.Success(
+                        if (query.isNotBlank() && uiState.isSearching) {
+                            list.filter { it.name.contains(query, true) }
+                        } else {
+                            list
+                        },
+                    )
                 },
                 searchQuery = { query },
                 onQueryChange = { query = it },

@@ -30,6 +30,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.flixclusive.core.common.domain.Async
 import com.flixclusive.core.navigation.navigator.NavigateBack
 import com.flixclusive.core.presentation.common.util.DummyDataForPreview
 import com.flixclusive.core.presentation.mobile.components.EmptyDataMessage
@@ -64,7 +65,7 @@ internal fun CrossMatchOrderScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CrossMatchOrderScreenContent(
-    providers: List<ProviderMetadata>?,
+    providers: Async<List<ProviderMetadata>>,
     onReorder: (List<String>) -> Unit,
     onNavigateBack: () -> Unit,
 ) {
@@ -87,22 +88,29 @@ private fun CrossMatchOrderScreenContent(
             .fillMaxSize()
             .padding(innerPadding)
 
-        when {
-            providers == null -> LoadingProviders(modifier = contentModifier)
+        when (providers) {
+            is Async.Loading -> LoadingProviders(modifier = contentModifier)
 
-            providers.isEmpty() -> {
+            is Async.Failure -> {
                 EmptyDataMessage(
-                    description = stringResource(R.string.cross_match_order_empty),
+                    description = providers.message.asString(),
                     modifier = contentModifier,
                 )
             }
 
-            else -> {
-                ReorderableProviders(
-                    providers = providers,
-                    onReorder = onReorder,
-                    modifier = contentModifier,
-                )
+            is Async.Success -> {
+                if (providers.data.isEmpty()) {
+                    EmptyDataMessage(
+                        description = stringResource(R.string.cross_match_order_empty),
+                        modifier = contentModifier,
+                    )
+                } else {
+                    ReorderableProviders(
+                        providers = providers.data,
+                        onReorder = onReorder,
+                        modifier = contentModifier,
+                    )
+                }
             }
         }
     }
@@ -221,12 +229,14 @@ private fun CrossMatchOrderScreenPreview() {
     FlixclusiveTheme {
         Surface {
             CrossMatchOrderScreenContent(
-                providers = List(5) {
-                    DummyDataForPreview.getProviderMetadata(
-                        id = it.toString(),
-                        name = "Provider #$it",
-                    )
-                },
+                providers = Async.Success(
+                    List(5) {
+                        DummyDataForPreview.getProviderMetadata(
+                            id = it.toString(),
+                            name = "Provider #$it",
+                        )
+                    },
+                ),
                 onReorder = {},
                 onNavigateBack = {},
             )
@@ -240,7 +250,7 @@ private fun CrossMatchOrderScreenEmptyPreview() {
     FlixclusiveTheme {
         Surface {
             CrossMatchOrderScreenContent(
-                providers = emptyList(),
+                providers = Async.Success(emptyList()),
                 onReorder = {},
                 onNavigateBack = {},
             )
@@ -254,7 +264,7 @@ private fun CrossMatchOrderScreenLoadingPreview() {
     FlixclusiveTheme {
         Surface {
             CrossMatchOrderScreenContent(
-                providers = null,
+                providers = Async.Loading,
                 onReorder = {},
                 onNavigateBack = {},
             )

@@ -6,6 +6,7 @@ import androidx.compose.ui.util.fastFilter
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flixclusive.core.common.dispatchers.AppDispatchers
+import com.flixclusive.core.common.domain.Async
 import com.flixclusive.core.common.locale.UiText
 import com.flixclusive.core.common.provider.ProviderWithThrowable
 import com.flixclusive.core.database.entity.provider.InstalledProvider
@@ -79,11 +80,12 @@ internal class ProviderManagerViewModel @Inject constructor(
         ::Pair,
     ).flatMapLatest { (userId, isInitializing) ->
         if (isInitializing) {
-            flowOf(null)
+            flowOf(Async.Loading)
         } else {
             providerRepository
                 .getProvidersAsFlow(ownerId = userId)
                 .debounce(600.milliseconds)
+                .map { Async.Success(it) }
         }
     }
 
@@ -92,13 +94,15 @@ internal class ProviderManagerViewModel @Inject constructor(
         _searchQuery.debounce(800.milliseconds).distinctUntilChanged(),
         installedProviders,
     ) { isSearching, query, providers ->
-        providers
-            ?.map { wrapper ->
+        if (providers !is Async.Success) return@combine Async.Loading
+
+        val items = providers.data
+            .map { wrapper ->
                 ProviderWithCapabilities(
                     metadata = wrapper.metadata ?: getFallbackProviderMetadata(wrapper.provider),
                     capabilities = getCapabilities(wrapper)
                 )
-            }?.let { metadataList ->
+            }.let { metadataList ->
                 if (!isSearching) {
                     return@let metadataList
                 }
@@ -107,10 +111,12 @@ internal class ProviderManagerViewModel @Inject constructor(
                     metadata.name.contains(query, ignoreCase = true)
                 }
             }
+
+        Async.Success(items)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(15_000),
-        initialValue = null,
+        initialValue = Async.Loading,
     )
 
     val isFirstTimeOnProvidersScreen = dataStoreManager
