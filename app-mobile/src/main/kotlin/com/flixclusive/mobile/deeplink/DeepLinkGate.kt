@@ -9,6 +9,7 @@ import com.ramcosta.composedestinations.generated.useradd.destinations.AddUserSc
 import com.ramcosta.composedestinations.generated.useredit.destinations.PinSetupScreenDestination
 import com.ramcosta.composedestinations.generated.useredit.destinations.PinVerifyScreenDestination
 import com.ramcosta.composedestinations.generated.useredit.destinations.UserAvatarSelectScreenDestination
+import com.ramcosta.composedestinations.generated.useredit.destinations.UserEditScreenDestination
 import com.ramcosta.composedestinations.generated.userprofiles.destinations.UserProfilesScreenDestination
 import com.ramcosta.composedestinations.spec.Route
 
@@ -17,6 +18,7 @@ private val blockingRoutes = setOf<Route>(
     OnboardingScreenDestination,
     AddUserScreenDestination,
     UserProfilesScreenDestination,
+    UserEditScreenDestination,
     UserAvatarSelectScreenDestination,
     PinSetupScreenDestination,
     PinVerifyScreenDestination,

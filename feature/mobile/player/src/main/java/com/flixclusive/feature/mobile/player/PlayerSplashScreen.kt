@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.withStarted
 import androidx.navigation.NavBackStackEntry
 import com.flixclusive.core.navigation.navargs.PlaybackRequest
@@ -57,7 +58,7 @@ internal fun PlayerSplashScreen(
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         delay(600L.milliseconds)
-        navigator.navigateToPlayerScreen(args.request)
+        lifecycle.withResumed { navigator.navigateToPlayerScreen(args.request) }
     }
 
     Box(
