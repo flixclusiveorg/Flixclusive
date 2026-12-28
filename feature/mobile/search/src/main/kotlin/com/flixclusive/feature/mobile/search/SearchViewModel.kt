@@ -23,9 +23,7 @@ import com.flixclusive.core.datastore.model.user.UiPreferences
 import com.flixclusive.core.datastore.model.user.UserPreferences
 import com.flixclusive.core.util.log.errorLog
 import com.flixclusive.data.database.repository.SearchHistoryRepository
-import com.flixclusive.data.provider.ProviderCapability
 import com.flixclusive.data.provider.repository.ProviderRepository
-import com.flixclusive.domain.provider.usecase.manage.ToggleCapabilityUseCase
 import com.flixclusive.feature.mobile.search.SearchUiState.Companion.resetPagination
 import com.flixclusive.feature.mobile.search.util.FilterHelper.isBeingUsed
 import com.flixclusive.feature.mobile.search.util.extension.toFallbackProvider
@@ -65,7 +63,6 @@ internal class SearchViewModel @Inject constructor(
     private val userSessionDataStore: UserSessionDataStore,
     private val appDispatchers: AppDispatchers,
     private val providerRepository: ProviderRepository,
-    private val toggleCapability: ToggleCapabilityUseCase,
     dataStoreManager: DataStoreManager,
 ) : ViewModel() {
     private var searchingJob: Job? = null
@@ -87,10 +84,7 @@ internal class SearchViewModel @Inject constructor(
                         val api = it.plugin?.getSearchApi(context) ?: return@mapNotNull null
                         searchApis[it.id] = api
 
-                        SearchProvider(
-                            metadata = metadata,
-                            isSearchEnabled = it.isSearchEnabled,
-                        )
+                        SearchProvider(metadata = metadata)
                     } catch (e: Throwable) {
                         errorLog(e)
                         _uiState.update { state ->
@@ -242,10 +236,6 @@ internal class SearchViewModel @Inject constructor(
         }
     }
 
-    fun onToggleProvider(provider: SearchProvider) {
-        toggleCapability(provider.id, ProviderCapability.SEARCH)
-    }
-
     fun onConsumeSearchApiErrors() {
         _uiState.update { it.copy(searchApiErrors = null) }
     }
@@ -335,7 +325,6 @@ data class SearchUiState(
 @Stable
 data class SearchProvider(
     val metadata: ProviderMetadata,
-    val isSearchEnabled: Boolean,
 ) {
     val id: String get() = metadata.id
     val name: String get() = metadata.name
