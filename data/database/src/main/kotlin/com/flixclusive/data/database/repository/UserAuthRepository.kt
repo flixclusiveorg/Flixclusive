@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 interface UserAuthRepository {
     val isSessionResolved: StateFlow<Boolean>
 
+    val isSessionRejected: StateFlow<Boolean>
+
     suspend fun resolveSession()
 
     suspend fun hasOldSession(): Boolean

@@ -96,6 +96,32 @@ class UserAuthRepositoryImplTest {
             expectThat(userAuthRepository.isSessionResolved.value).isTrue()
         }
 
+    @Test
+    fun `an expired session that cannot be signed out should be rejected until a sign in succeeds`() =
+        runTest(testDispatcher) {
+            givenUsers(first, second)
+            givenSession(userId = first.id, timeout = 0L)
+            coEvery { userSessionDataStore.clearCurrentUser() } throws IllegalStateException()
+
+            expectThat(userAuthRepository.isSessionRejected.value).isFalse()
+            userAuthRepository.resolveSession()
+
+            expectThat(userAuthRepository.isSessionResolved.value).isTrue()
+            expectThat(userAuthRepository.isSessionRejected.value).isTrue()
+
+            coEvery {
+                userSessionDataStore.saveCurrentUserId(second.id, second.legacyId)
+            } throws IllegalStateException()
+            runCatching { userAuthRepository.signIn(second) }
+
+            expectThat(userAuthRepository.isSessionRejected.value).isTrue()
+
+            coEvery { userSessionDataStore.saveCurrentUserId(second.id, second.legacyId) } returns Unit
+            userAuthRepository.signIn(second)
+
+            expectThat(userAuthRepository.isSessionRejected.value).isFalse()
+        }
+
     private fun givenUsers(vararg users: User) {
         every { userRepository.observeUsers() } returns flowOf(users.toList())
         users.forEach { coEvery { userRepository.getUser(it.id) } returns it }

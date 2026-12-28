@@ -24,6 +24,9 @@ internal class UserAuthRepositoryImpl @Inject constructor(
     private val _isSessionResolved = MutableStateFlow(false)
     override val isSessionResolved: StateFlow<Boolean> = _isSessionResolved.asStateFlow()
 
+    private val _isSessionRejected = MutableStateFlow(false)
+    override val isSessionRejected: StateFlow<Boolean> = _isSessionRejected.asStateFlow()
+
     override suspend fun resolveSession() {
         withContext(appDispatchers.io) {
             try {
@@ -41,7 +44,10 @@ internal class UserAuthRepositoryImpl @Inject constructor(
             } catch (e: Exception) {
                 errorLog("Failed to resolve the user session")
                 errorLog(e)
-                runCatching { signOut() }.onFailure(::errorLog)
+                runCatching { signOut() }.onFailure {
+                    errorLog(it)
+                    _isSessionRejected.value = true
+                }
             } finally {
                 _isSessionResolved.value = true
             }
@@ -73,6 +79,7 @@ internal class UserAuthRepositoryImpl @Inject constructor(
     override suspend fun signIn(user: User) {
         withContext(appDispatchers.io) {
             userSessionDataStore.saveCurrentUserId(user.id, user.legacyId)
+            _isSessionRejected.value = false
         }
     }
 

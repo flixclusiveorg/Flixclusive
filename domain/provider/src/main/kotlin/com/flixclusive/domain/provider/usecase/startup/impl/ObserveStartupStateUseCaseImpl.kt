@@ -25,7 +25,14 @@ internal class ObserveStartupStateUseCaseImpl @Inject constructor(
             dataStoreManager.getSystemPrefs().map { it.isFirstTimeUserLaunch },
             userSessionDataStore.currentUserId,
             initializeProviders.initializedUserId,
-            ::resolveStartupState,
-        ).distinctUntilChanged()
+            userAuthRepository.isSessionRejected,
+        ) { isSessionResolved, isFirstLaunch, userId, initializedUserId, _ ->
+            resolveStartupState(
+                isSessionResolved = isSessionResolved,
+                isFirstLaunch = isFirstLaunch,
+                userId = userId.takeUnless { userAuthRepository.isSessionRejected.value },
+                initializedUserId = initializedUserId,
+            )
+        }.distinctUntilChanged()
     }
 }

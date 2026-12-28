@@ -16,9 +16,9 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -45,13 +45,14 @@ class ProviderInitializationStateTest {
     private val testDispatcher = StandardTestDispatcher()
     private val loadGate = CompletableDeferred<ProviderResult>()
     private val installed = DatabaseTestDefaults.getInstalledProvider(id = "a", ownerId = OWNER_ID)
+    private val currentUserId = MutableStateFlow(OWNER_ID)
     private val providerRepository = mockk<ProviderRepository> {
         coEvery { getProviders(OWNER_ID) } returns
             listOf(ProviderResponseWrapper(provider = installed, plugin = null, metadata = null))
     }
     private val initializeProviders = InitializeProvidersUseCaseImpl(
         userSessionDataStore = mockk<UserSessionDataStore> {
-            every { currentUserId } returns flowOf(OWNER_ID)
+            every { currentUserId } returns this@ProviderInitializationStateTest.currentUserId
         },
         loadProviderUseCase = mockk<LoadProviderUseCase> {
             every { this@mockk.invoke(installed) } returns flow { emit(loadGate.await()) }
@@ -167,7 +168,44 @@ class ProviderInitializationStateTest {
             coVerify(exactly = 2) { providerRepository.getProviders(OWNER_ID) }
         }
 
+    @Test
+    fun `a waiting call should load the user that changed during the running load`() =
+        runTest(testDispatcher) {
+            coEvery { providerRepository.getProviders(OTHER_ID) } returns emptyList()
+            backgroundScope.launch { initializeProviders().collect() }
+            runCurrent()
+            val second = launch { initializeProviders().collect() }
+            runCurrent()
+
+            currentUserId.value = OTHER_ID
+            loadGate.complete(ProviderResult.Success(provider = mockk()))
+            runCurrent()
+
+            expectThat(second.isCompleted).isTrue()
+            expectThat(initializeProviders.initializedUserId.value).isEqualTo(OTHER_ID)
+            coVerify(exactly = 1) { providerRepository.getProviders(OTHER_ID) }
+        }
+
+    @Test
+    fun `a call waiting behind a cancelled load should load by itself`() =
+        runTest(testDispatcher) {
+            val first = launch { initializeProviders().collect() }
+            runCurrent()
+            val second = launch { initializeProviders().collect() }
+            runCurrent()
+
+            first.cancel()
+            runCurrent()
+            loadGate.complete(ProviderResult.Success(provider = mockk()))
+            runCurrent()
+
+            expectThat(second.isCompleted).isTrue()
+            expectThat(initializeProviders.initializedUserId.value).isEqualTo(OWNER_ID)
+            coVerify(exactly = 2) { providerRepository.getProviders(OWNER_ID) }
+        }
+
     private companion object {
         const val OWNER_ID = "owner-1"
+        const val OTHER_ID = "owner-2"
     }
 }
