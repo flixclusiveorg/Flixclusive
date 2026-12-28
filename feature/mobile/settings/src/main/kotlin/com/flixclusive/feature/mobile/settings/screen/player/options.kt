@@ -122,3 +122,20 @@ internal fun getAvailableCacheSizes(context: Context) =
             }
         }
     }.toImmutableMap()
+
+@Stable
+internal fun getAvailableLinksTimeouts(context: Context) =
+    listOf(
+        0,
+        10,
+        20,
+        30,
+        60,
+        120,
+    ).associateWith { seconds ->
+        if (seconds == 0) {
+            context.getString(LocaleR.string.links_timeout_unset)
+        } else {
+            context.getString(LocaleR.string.n_seconds_format, seconds)
+        }
+    }.toImmutableMap()
