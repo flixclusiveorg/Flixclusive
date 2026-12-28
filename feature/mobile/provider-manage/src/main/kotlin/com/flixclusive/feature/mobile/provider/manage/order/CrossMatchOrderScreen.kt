@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,7 +112,11 @@ private fun ReorderableProviders(
     onReorder: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var items by remember(providers) { mutableStateOf(providers) }
+    var items by remember { mutableStateOf(providers) }
+
+    LaunchedEffect(providers) {
+        items = providers
+    }
 
     val haptics = LocalHapticFeedback.current
     val listState = rememberLazyListState()
