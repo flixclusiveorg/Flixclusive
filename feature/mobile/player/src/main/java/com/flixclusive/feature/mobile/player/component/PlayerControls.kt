@@ -113,9 +113,9 @@ internal fun PlayerControls(
     currentProvider: () -> ProviderMetadata?,
     providers: () -> List<ProviderMetadata>,
     servers: () -> List<PlayerServer>,
-    currentServer: () -> Int,
+    currentServer: () -> String?,
     isOnline: () -> Boolean,
-    onServerChange: (Int) -> Unit,
+    onServerChange: (String) -> Unit,
     onServerFail: (String) -> Unit,
     onProviderChange: (ProviderMetadata) -> Unit,
     onResizeModeChange: (ResizeMode) -> Unit,
@@ -199,7 +199,7 @@ internal fun PlayerControls(
     }
 
     AutoNextServerEffect(
-        key = { key + currentServer },
+        key = { key },
         player = player,
         availableServers = servers,
         currentServer = currentServer,

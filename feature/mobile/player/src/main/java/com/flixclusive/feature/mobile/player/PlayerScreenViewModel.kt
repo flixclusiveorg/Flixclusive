@@ -319,7 +319,7 @@ internal class PlayerScreenViewModel @Inject constructor(
 
     fun isOnline(): Boolean = networkMonitor.isOnlineNow()
 
-    fun onServerChange(serverIndex: Int) {
+    fun onServerChange(serverUrl: String) {
         if (isLocalPlayback || changeServerJob?.isActive == true) return
 
         changeServerJob = viewModelScope.launch {
@@ -338,18 +338,16 @@ internal class PlayerScreenViewModel @Inject constructor(
                 episodeNumber = episode?.number
             )
 
-            if (cache == null) {
+            if (cache == null || cache.streams.none { it.url == serverUrl }) {
                 _playerErrors.emit(UiText.from(R.string.error_on_server_change_fail))
                 return@launch
             }
-
-            val server = cache.streams.getOrNull(serverIndex) ?: return@launch
 
             withContext(appDispatchers.main) {
                 player.prepare(
                     cache = cache,
                     startPositionMs = player.currentPosition,
-                    preferredServer = server.url,
+                    preferredServer = serverUrl,
                 )
             }
         }
@@ -366,7 +364,7 @@ internal class PlayerScreenViewModel @Inject constructor(
         val currentServer = _uiState.value.currentServer
         val currentProvider = _uiState.value.currentProvider
         _uiState.update {
-            it.copy(currentProvider = providerId, currentServer = -1)
+            it.copy(currentProvider = providerId, currentServer = null)
         }
 
         changeProviderJob = viewModelScope.launch {
@@ -534,7 +532,7 @@ internal class PlayerScreenViewModel @Inject constructor(
         val subtitles = file.toPlayerSubtitles()
 
         _servers.update { Async.Success(listOf(server)) }
-        _uiState.update { it.copy(currentServer = 0) }
+        _uiState.update { it.copy(currentServer = server.url) }
 
         withContext(appDispatchers.main) {
             player.prepare(
@@ -617,12 +615,14 @@ internal class PlayerScreenViewModel @Inject constructor(
         startPositionMs: Long,
         preferredServer: String? = null,
     ) {
-        val servers = cache.streams
+        val servers = cache.streams.filterNot { it.isThirdPartyGateway }
         val subtitles = cache.subtitles.toPlayerSubtitles()
 
         val prefs = playerPreferences.value
 
-        val currentServer = when {
+        val currentServerIndex = servers.indexOfFirst { it.url == _uiState.value.currentServer }
+
+        val serverIndex = when {
             preferredServer != null -> {
                 servers.indexOfFirst { it.url == preferredServer }
             }
@@ -631,28 +631,28 @@ internal class PlayerScreenViewModel @Inject constructor(
                 0
             }
 
-            prefs.isAutoSelectingServer && _uiState.value.currentServer !in servers.indices -> {
+            currentServerIndex == -1 -> {
                 servers.getIndexOfPreferredQuality(prefs.quality) {
                     (containsMatchIn(it.label) || containsMatchIn(it.url)) &&
-                        it.isValid &&
-                        !it.isThirdPartyGateway
+                        it.isValid
                 }
             }
 
             else -> {
-                _uiState.value.currentServer
+                currentServerIndex
             }
         }
 
-        if (currentServer !in servers.indices) {
+        val server = servers.getOrNull(serverIndex)
+        if (server == null) {
             _playerErrors.tryEmit(UiText.from(R.string.error_no_valid_servers_found))
             return
         }
 
-        _uiState.update { it.copy(currentServer = currentServer) }
+        _uiState.update { it.copy(currentServer = server.url) }
 
         prepare(
-            server = servers[currentServer].toPlayerServer(),
+            server = server.toPlayerServer(),
             subtitles = subtitles,
             startPositionMs = startPositionMs,
         )
@@ -1034,7 +1034,7 @@ internal class PlayerScreenViewModel @Inject constructor(
         _servers.update { Async.Success(listOf(server)) }
 
         val nextEpisode = getNextEpisode(playback.episode)
-        _uiState.update { it.copy(currentServer = 0, nextEpisode = nextEpisode) }
+        _uiState.update { it.copy(currentServer = server.url, nextEpisode = nextEpisode) }
 
         withContext(appDispatchers.main) {
             player.prepare(
@@ -1064,7 +1064,7 @@ internal data class PlayerUiState(
     val currentProvider: String = "",
     val currentSeason: Int? = null,
     val currentEpisode: Episode? = null,
-    val currentServer: Int = -1,
+    val currentServer: String? = null,
     val nextEpisode: Episode? = null,
     val loadLinksState: LoadLinksState = LoadLinksState.Idle,
 )
