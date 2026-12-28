@@ -331,6 +331,8 @@
     <string name="pin_remove_content_desc">Remove the pin lock for this profile</string>
     <string name="pip_mode_desc">Picture-in-picture (PiP) lets you watch videos while using other apps.</string>
     <string name="providers_button_settings_description">Add, remove, or modify providers to suit your preferences.</string>
+    <string name="cross_match_order">Cross-match order</string>
+    <string name="cross_match_order_settings_description">Choose which providers to try first when a title has no links.</string>
     <string name="repositories_button_settings_description">Add or remove online repositories to discover and download new providers.</string>
     <string name="reverse_player_time_desc">Convert the default negative playback duration into a positive value for better readability.</string>
     <string name="subtitle_preview_content_desc">Sample preview of current subtitle configuration</string>

@@ -55,6 +55,7 @@ media-ffmpeg = "1.10.0-0.12.1"
 mockk = "1.14.9"
 okhttp = "5.3.2"
 palette = "1.0.0"
+reorderable = "3.1.0"
 retrofit = "3.0.0"
 room = "2.8.4"
 serialization = "1.11.0"
@@ -156,6 +157,9 @@ media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "medi
 media3-ui-compose = { group = "androidx.media3", name = "media3-ui-compose", version.ref = "media3" }
 media3-ui-leanback = { group = "androidx.media3", name = "media3-ui-leanback", version.ref = "media3" }
 media3-test-utils = { group = "androidx.media3", name = "media3-test-utils", version.ref = "media3" }
+
+# Reorderable
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 
 # Markdown
 markdown = { module = "com.github.jeziellago:compose-markdown", version.ref = "markdown" }
