@@ -84,6 +84,7 @@ import com.ramcosta.composedestinations.generated.player.destinations.PlayerScre
 import com.ramcosta.composedestinations.generated.player.destinations.PlayerSplashScreenDestination
 import com.ramcosta.composedestinations.generated.provideradd.destinations.AddProviderScreenDestination
 import com.ramcosta.composedestinations.generated.providerdetails.destinations.ProviderDetailsBottomSheetDestination
+import com.ramcosta.composedestinations.generated.providermanage.destinations.CrossMatchOrderScreenDestination
 import com.ramcosta.composedestinations.generated.providermanage.destinations.ProviderManagerScreenDestination
 import com.ramcosta.composedestinations.generated.providersettings.destinations.ProviderSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.repositorymanage.destinations.RepositoryManagerScreenDestination
@@ -327,6 +328,12 @@ internal class MobileAppNavigator(
     ) {
         runOnResumed {
             navigator.navigate(MarkdownScreenDestination(title = title, description = description))
+        }
+    }
+
+    override fun navigateToCrossMatchOrderScreen() {
+        runOnResumed {
+            navigator.navigate(CrossMatchOrderScreenDestination)
         }
     }
 

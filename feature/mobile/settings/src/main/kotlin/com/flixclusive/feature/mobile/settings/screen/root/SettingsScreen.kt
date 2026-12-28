@@ -41,6 +41,8 @@ private fun PhonePreview() {
                 navigator = object : NavigatorSettingsScreen {
                     override fun navigateToProviderManagerScreen() = Unit
 
+                    override fun navigateToCrossMatchOrderScreen() = Unit
+
                     override fun navigateToRepositoryManagerScreen() = Unit
 
                     override fun navigateToUrl(url: String) = Unit

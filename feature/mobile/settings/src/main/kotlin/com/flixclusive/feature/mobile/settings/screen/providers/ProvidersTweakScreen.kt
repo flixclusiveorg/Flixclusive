@@ -22,6 +22,8 @@ import com.flixclusive.core.strings.R as LocaleR
 interface NavigatorProvidersTweakScreen : NavigateBack {
     fun navigateToProviderManagerScreen()
 
+    fun navigateToCrossMatchOrderScreen()
+
     fun navigateToRepositoryManagerScreen()
 }
 
@@ -48,6 +50,13 @@ internal fun ProvidersTweakScreen(
                     description = { resources.getString(LocaleR.string.providers_button_settings_description) },
                     iconId = UiCommonR.drawable.provider_logo,
                     onClick = navigator::navigateToProviderManagerScreen,
+                ),
+                TweakUI.Divider(),
+                TweakUI.ClickableTweak(
+                    title = stringResource(LocaleR.string.cross_match_order),
+                    description = { resources.getString(LocaleR.string.cross_match_order_settings_description) },
+                    iconId = UiCommonR.drawable.sort_ascending,
+                    onClick = navigator::navigateToCrossMatchOrderScreen,
                 ),
                 TweakUI.Divider(),
                 TweakUI.ClickableTweak(

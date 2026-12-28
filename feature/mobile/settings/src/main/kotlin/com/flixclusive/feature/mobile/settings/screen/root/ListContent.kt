@@ -382,6 +382,8 @@ private fun ListContentPreview() {
                 navigator = object : NavigatorSettingsScreen {
                     override fun navigateToProviderManagerScreen() = Unit
 
+                    override fun navigateToCrossMatchOrderScreen() = Unit
+
                     override fun navigateToRepositoryManagerScreen() = Unit
 
                     override fun navigateToDownloadsScreen() = Unit
