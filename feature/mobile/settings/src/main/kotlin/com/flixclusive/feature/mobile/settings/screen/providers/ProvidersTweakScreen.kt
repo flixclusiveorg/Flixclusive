@@ -53,13 +53,6 @@ internal fun ProvidersTweakScreen(
                 ),
                 TweakUI.Divider(),
                 TweakUI.ClickableTweak(
-                    title = stringResource(LocaleR.string.cross_match_order),
-                    description = { resources.getString(LocaleR.string.cross_match_order_settings_description) },
-                    iconId = UiCommonR.drawable.sort_ascending,
-                    onClick = navigator::navigateToCrossMatchOrderScreen,
-                ),
-                TweakUI.Divider(),
-                TweakUI.ClickableTweak(
                     title = stringResource(LocaleR.string.manage_repositories),
                     description = { resources.getString(LocaleR.string.repositories_button_settings_description) },
                     iconId = UiCommonR.drawable.repository,
@@ -68,6 +61,7 @@ internal fun ProvidersTweakScreen(
                 TweakUI.Divider(),
                 getGeneralTweaks(
                     providerPreferences = { providerPreferences },
+                    onOpenCrossMatchOrder = navigator::navigateToCrossMatchOrderScreen,
                     onUpdatePreferences = viewModel::updateUserPrefs,
                 ),
                 getTestingTweaks(
@@ -88,6 +82,7 @@ internal fun ProvidersTweakScreen(
 @Composable
 private fun getGeneralTweaks(
     providerPreferences: () -> ProviderPreferences,
+    onOpenCrossMatchOrder: () -> Unit,
     onUpdatePreferences: (suspend (oldValue: ProviderPreferences) -> ProviderPreferences) -> Unit,
 ): TweakGroup {
     val resources = LocalResources.current
@@ -95,6 +90,11 @@ private fun getGeneralTweaks(
     return TweakGroup(
         title = stringResource(LocaleR.string.general),
         tweaks = persistentListOf(
+            TweakUI.ClickableTweak(
+                title = stringResource(LocaleR.string.cross_match_order),
+                description = { resources.getString(LocaleR.string.cross_match_order_settings_description) },
+                onClick = onOpenCrossMatchOrder,
+            ),
             TweakUI.SwitchTweak(
                 value = { providerPreferences().isAutoUpdateEnabled },
                 title = stringResource(LocaleR.string.auto_update_providers),
