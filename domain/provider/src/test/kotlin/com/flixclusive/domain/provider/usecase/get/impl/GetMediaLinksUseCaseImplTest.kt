@@ -281,6 +281,20 @@ class GetMediaLinksUseCaseImplTest {
             coVerify(exactly = 2) { a.crossMatch.getByFuzzy(any()) }
         }
 
+    @Test
+    fun `fallback should run when the title's own provider is not installed`() =
+        runTest(testDispatcher) {
+            val own = FakeProvider(movie.providerId)
+            val a = FakeProvider("a")
+            install(own, a)
+            coEvery { providerRepository.getProvider(movie.providerId, OWNER_ID) } returns null
+            coEvery { providerRepository.getProviders(OWNER_ID) } returns listOf(a.wrapper)
+
+            useCase(fallbackMovie, null).toList()
+
+            coVerify(exactly = 1) { a.crossMatch.getByFuzzy(any()) }
+        }
+
     private val fallbackMovie = movie.copy(externalIds = mapOf(MediaIdSource.TMDB to "1"))
 
     private fun install(own: FakeProvider, vararg others: FakeProvider) {

@@ -96,15 +96,6 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
         val provider = providerRepository.getProvider(media.providerId, userId)
         if (provider == null) {
             warnLog("Failed to fetch media links: no provider plugin found for id: ${media.providerId}")
-            send(
-                LoadLinksState.Unavailable(
-                    UiText.from(
-                        R.string.get_media_links_error_no_provider_plugin,
-                        media.providerId
-                    )
-                )
-            )
-            return@channelFlow
         }
 
         val preferences = dataStoreManager.getUserPrefs<ProviderPreferences>(UserPreferences.PROVIDER_PREFS_KEY)
@@ -118,8 +109,8 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
             )
         }
 
-        val mediaLinksApi = safeCall { provider.plugin?.getMediaLinkApi(context) }
-        if (mediaLinksApi != null && provider.isMediaLinkEnabled) {
+        val mediaLinksApi = safeCall { provider?.plugin?.getMediaLinkApi(context) }
+        if (mediaLinksApi != null && provider?.isMediaLinkEnabled == true) {
             sendExtractingLinksMessage(provider.metadata!!)
 
             val success = withProviderTimeout(timeout, onTimeout = hasValidLinks) {
@@ -149,7 +140,7 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
         if (media.externalIds.isEmpty()) {
             send(
                 LoadLinksState.Unavailable(
-                    UiText.from(R.string.no_links_loaded_format_message, provider.name!!),
+                    UiText.from(R.string.no_links_loaded_format_message, provider?.name ?: media.providerId),
                 ),
             )
             return@channelFlow
@@ -158,13 +149,21 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
         send(LoadLinksState.Fetching(R.string.label_check_cross_match_providers))
         val providersMap = providers.associateBy { it.id }
         val candidates = providers
-            .filter { it.id != provider.id }
+            .filter { it.id != media.providerId }
             .mapNotNull { it.toCrossMatchCandidate(context) }
             .sortedByCrossMatchOrder(preferences.crossMatchOrder) { it.metadata.id }
 
         if (candidates.isEmpty()) {
             warnLog("Failed to fetch media links: no cross-matcher API found among enabled providers")
-            send(LoadLinksState.Unavailable())
+            send(
+                LoadLinksState.Unavailable(
+                    if (provider == null) {
+                        UiText.from(R.string.get_media_links_error_no_provider_plugin, media.providerId)
+                    } else {
+                        null
+                    }
+                )
+            )
             return@channelFlow
         }
 
