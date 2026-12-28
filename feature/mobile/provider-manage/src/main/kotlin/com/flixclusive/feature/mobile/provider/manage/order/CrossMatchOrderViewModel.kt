@@ -7,6 +7,7 @@ import com.flixclusive.domain.provider.usecase.get.GetCrossMatchProvidersUseCase
 import com.flixclusive.domain.provider.usecase.manage.SetCrossMatchOrderUseCase
 import com.flixclusive.model.provider.ProviderMetadata
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -19,6 +20,8 @@ internal class CrossMatchOrderViewModel @Inject constructor(
     private val setCrossMatchOrder: SetCrossMatchOrderUseCase,
     private val appDispatchers: AppDispatchers,
 ) : ViewModel() {
+    private var saveJob: Job? = null
+
     val providers: StateFlow<List<ProviderMetadata>?> = getCrossMatchProviders()
         .stateIn(
             scope = viewModelScope,
@@ -27,7 +30,9 @@ internal class CrossMatchOrderViewModel @Inject constructor(
         )
 
     fun onReorder(providerIds: List<String>) {
-        appDispatchers.ioScope.launch {
+        val previousSave = saveJob
+        saveJob = appDispatchers.ioScope.launch {
+            previousSave?.join()
             setCrossMatchOrder(providerIds)
         }
     }

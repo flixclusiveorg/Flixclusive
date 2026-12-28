@@ -115,7 +115,7 @@ private fun ReorderableProviders(
     var items by remember { mutableStateOf(providers) }
 
     LaunchedEffect(providers) {
-        items = providers
+        items = items.updatedWith(providers)
     }
 
     val haptics = LocalHapticFeedback.current
