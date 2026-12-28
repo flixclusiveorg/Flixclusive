@@ -16,8 +16,11 @@ import com.flixclusive.feature.mobile.settings.TweakUI
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.ExternalModuleGraph
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableMap
 import com.flixclusive.core.drawables.R as UiCommonR
 import com.flixclusive.core.strings.R as LocaleR
+
+private val LinksTimeoutOptions = listOf(0, 10, 20, 30, 60, 120)
 
 interface NavigatorProvidersTweakScreen : NavigateBack {
     fun navigateToProviderManagerScreen()
@@ -94,6 +97,22 @@ private fun getGeneralTweaks(
                 title = stringResource(LocaleR.string.cross_match_order),
                 description = { resources.getString(LocaleR.string.cross_match_order_settings_description) },
                 onClick = onOpenCrossMatchOrder,
+            ),
+            TweakUI.ListTweak(
+                title = stringResource(LocaleR.string.links_timeout),
+                description = { resources.getString(LocaleR.string.links_timeout_settings_description) },
+                value = { providerPreferences().linksTimeoutSeconds.coerceAtLeast(0) },
+                options = LinksTimeoutOptions
+                    .associateWith { seconds ->
+                        if (seconds == 0) {
+                            stringResource(LocaleR.string.links_timeout_unset)
+                        } else {
+                            stringResource(LocaleR.string.n_seconds_format, seconds)
+                        }
+                    }.toImmutableMap(),
+                onTweaked = { seconds ->
+                    onUpdatePreferences { it.copy(linksTimeoutSeconds = seconds) }
+                },
             ),
             TweakUI.SwitchTweak(
                 value = { providerPreferences().isAutoUpdateEnabled },

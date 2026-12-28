@@ -30,15 +30,26 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Rule
 import org.junit.Test
 import strikt.api.expectThat
 import strikt.assertions.isA
+import strikt.assertions.isEqualTo
 import strikt.assertions.last
+import strikt.assertions.none
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class GetMediaLinksUseCaseImplTest {
     @get:Rule
@@ -53,10 +64,18 @@ class GetMediaLinksUseCaseImplTest {
         every { currentUserId } returns flowOf(OWNER_ID)
     }
     private var crossMatchOrder = emptyList<String>()
+    private var linksTimeoutSeconds = 0
     private val dataStoreManager = mockk<DataStoreManager> {
         every {
             getUserPrefsAsFlow(UserPreferences.PROVIDER_PREFS_KEY, ProviderPreferences::class)
-        } answers { flowOf(ProviderPreferences(crossMatchOrder = crossMatchOrder)) }
+        } answers {
+            flowOf(
+                ProviderPreferences(
+                    crossMatchOrder = crossMatchOrder,
+                    linksTimeoutSeconds = linksTimeoutSeconds,
+                )
+            )
+        }
     }
     private val useCase = GetMediaLinksUseCaseImpl(
         context = mockk(),
@@ -185,6 +204,81 @@ class GetMediaLinksUseCaseImplTest {
             useCase(fallbackMovie, null).toList()
 
             coVerify(exactly = 1) { a.crossMatch.getByFuzzy(any()) }
+        }
+
+    @Test
+    fun `fallback should move on when a provider ignores cancellation past the timeout`() =
+        runTest(testDispatcher, timeout = 5.seconds) {
+            val gate = CompletableDeferred<Unit>()
+            val a = FakeProvider("a")
+            val b = FakeProvider("b")
+            install(FakeProvider(movie.providerId, links = null), a, b)
+            linksTimeoutSeconds = 30
+            coEvery { a.crossMatch.getById(any(), any()) } coAnswers {
+                withContext(NonCancellable) { gate.await() }
+                null
+            }
+
+            launch {
+                delay(1.minutes)
+                gate.complete(Unit)
+            }
+            useCase(fallbackMovie, null).toList()
+
+            coVerify(exactly = 1) { b.crossMatch.getByFuzzy(any()) }
+            expectThat(currentTime).isEqualTo(30_000L)
+        }
+
+    @Test
+    fun `fallback should run when the title's own provider passes the timeout`() =
+        runTest(testDispatcher, timeout = 5.seconds) {
+            val own = FakeProvider(movie.providerId)
+            val a = FakeProvider("a")
+            install(own, a)
+            linksTimeoutSeconds = 30
+            coEvery { own.links!!.getLinks(any(), any(), any()) } coAnswers { awaitCancellation() }
+
+            val states = useCase(fallbackMovie, null).toList()
+
+            expectThat(states).none { isA<LoadLinksState.Error>() }
+            coVerify(exactly = 1) { a.crossMatch.getByFuzzy(any()) }
+        }
+
+    @Test
+    fun `links found before the timeout should still be used`() =
+        runTest(testDispatcher, timeout = 5.seconds) {
+            val own = FakeProvider(movie.providerId)
+            val a = FakeProvider("a")
+            install(own, a)
+            linksTimeoutSeconds = 30
+            coEvery { own.links!!.getLinks(any(), any(), any()) } coAnswers {
+                cache(stream("valid", expiresOn = Long.MAX_VALUE))
+                awaitCancellation()
+            }
+
+            val states = useCase(fallbackMovie, null).toList()
+
+            expectThat(states).last().isA<LoadLinksState.Success>()
+            coVerify(exactly = 0) { a.crossMatch.getById(any(), any()) }
+        }
+
+    @Test
+    fun `a slow provider should not be cut off when the timeout is zero or negative`() =
+        runTest(testDispatcher) {
+            val a = FakeProvider("a")
+            val b = FakeProvider("b")
+            install(FakeProvider(movie.providerId, links = null), a, b)
+            coEvery { a.crossMatch.getById(any(), any()) } coAnswers {
+                delay(10.minutes)
+                null
+            }
+
+            listOf(0, -1).forEach {
+                linksTimeoutSeconds = it
+                useCase(fallbackMovie, null).toList()
+            }
+
+            coVerify(exactly = 2) { a.crossMatch.getByFuzzy(any()) }
         }
 
     private val fallbackMovie = movie.copy(externalIds = mapOf(MediaIdSource.TMDB to "1"))

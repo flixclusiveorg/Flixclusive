@@ -15,6 +15,7 @@ data class ProviderPreferences(
     val isAutoUpdateEnabled: Boolean = true,
     val shouldAddDebugPrefix: Boolean = true,
     val crossMatchOrder: List<String> = emptyList(),
+    val linksTimeoutSeconds: Int = 0,
     @Deprecated(
         "This field is no longer used, as provider data has been migrated to Room. This field will be removed in a future version."
     )

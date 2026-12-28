@@ -33,12 +33,17 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 internal class GetMediaLinksUseCaseImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -102,23 +107,37 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
             return@channelFlow
         }
 
+        val preferences = dataStoreManager.getUserPrefs<ProviderPreferences>(UserPreferences.PROVIDER_PREFS_KEY)
+        val timeout = preferences.linksTimeoutSeconds.seconds
+        val hasValidLinks = suspend {
+            hasValidLinks(
+                ownerId = userId,
+                providerId = media.providerId,
+                mediaId = media.id,
+                episode = episode,
+            )
+        }
+
         val mediaLinksApi = safeCall { provider.plugin?.getMediaLinkApi(context) }
         if (mediaLinksApi != null && provider.isMediaLinkEnabled) {
             sendExtractingLinksMessage(provider.metadata!!)
 
-            val success = try {
-                processProvider(
-                    ownerId = userId,
-                    mediaId = media.id,
-                    providerId = media.providerId,
-                    media = media,
-                    episode = episode,
-                    mediaLinksApi = mediaLinksApi,
-                )
-            } catch (e: Throwable) {
-                errorLog(e)
-                send(LoadLinksState.Error(e))
-                false
+            val success = withProviderTimeout(timeout, onTimeout = hasValidLinks) {
+                try {
+                    processProvider(
+                        ownerId = userId,
+                        mediaId = media.id,
+                        providerId = media.providerId,
+                        media = media,
+                        episode = episode,
+                        mediaLinksApi = mediaLinksApi,
+                    )
+                } catch (e: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    errorLog(e)
+                    send(LoadLinksState.Error(e))
+                    false
+                }
             }
 
             if (success) {
@@ -138,13 +157,10 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
 
         send(LoadLinksState.Fetching(R.string.label_check_cross_match_providers))
         val providersMap = providers.associateBy { it.id }
-        val crossMatchOrder = dataStoreManager
-            .getUserPrefs<ProviderPreferences>(UserPreferences.PROVIDER_PREFS_KEY)
-            .crossMatchOrder
         val candidates = providers
             .filter { it.id != provider.id }
             .mapNotNull { it.toCrossMatchCandidate(context) }
-            .sortedByCrossMatchOrder(crossMatchOrder) { it.metadata.id }
+            .sortedByCrossMatchOrder(preferences.crossMatchOrder) { it.metadata.id }
 
         if (candidates.isEmpty()) {
             warnLog("Failed to fetch media links: no cross-matcher API found among enabled providers")
@@ -156,40 +172,43 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
 
         val subtitlesFetchJob = async {
             subtitleProviders.mapAsync { (providerMeta, crossMatcherApi, mediaLinkApi) ->
-                val crossMatchedMedia = getCrossMatchedMedia(media, crossMatcherApi)
-                if (crossMatchedMedia == null) {
-                    warnLog(
-                        "Cross-matching failed for subtitle-only provider ${providerMeta.name} with media ${media.title} (${media.id})"
-                    )
-                    return@mapAsync
-                }
+                val success = withProviderTimeout(timeout, onTimeout = hasValidLinks) {
+                    val crossMatchedMedia = getCrossMatchedMedia(media, crossMatcherApi)
+                    if (crossMatchedMedia == null) {
+                        warnLog(
+                            "Cross-matching failed for subtitle-only provider ${providerMeta.name} with media ${media.title} (${media.id})"
+                        )
+                        return@withProviderTimeout false
+                    }
 
-                val crossMatchedEpisode = if (crossMatchedMedia is Show && episode != null) {
-                    val provider = providersMap[providerMeta.id] ?: return@mapAsync
-                    val plugin = provider.plugin ?: return@mapAsync
-                    val metadataApi = safeCall { plugin.getMetadataApi(context) } ?: return@mapAsync
+                    val crossMatchedEpisode = if (crossMatchedMedia is Show && episode != null) {
+                        val provider = providersMap[providerMeta.id] ?: return@withProviderTimeout false
+                        val plugin = provider.plugin ?: return@withProviderTimeout false
+                        val metadataApi = safeCall { plugin.getMetadataApi(context) }
+                            ?: return@withProviderTimeout false
 
-                    getCrossMatchedEpisode(
-                        crossMatchedShow = crossMatchedMedia,
-                        referenceEpisode = episode,
-                        metadataApi = metadataApi
-                    )
-                } else {
-                    null
-                }
+                        getCrossMatchedEpisode(
+                            crossMatchedShow = crossMatchedMedia,
+                            referenceEpisode = episode,
+                            metadataApi = metadataApi
+                        )
+                    } else {
+                        null
+                    }
 
-                val success = try {
-                    processProvider(
-                        ownerId = userId,
-                        mediaId = media.id,
-                        providerId = media.providerId,
-                        media = crossMatchedMedia,
-                        episode = crossMatchedEpisode,
-                        mediaLinksApi = mediaLinkApi,
-                    )
-                } catch (e: Throwable) {
-                    errorLog(e)
-                    false
+                    try {
+                        processProvider(
+                            ownerId = userId,
+                            mediaId = media.id,
+                            providerId = media.providerId,
+                            media = crossMatchedMedia,
+                            episode = crossMatchedEpisode,
+                            mediaLinksApi = mediaLinkApi,
+                        )
+                    } catch (e: Throwable) {
+                        errorLog(e)
+                        false
+                    }
                 }
 
                 if (!success) {
@@ -204,44 +223,47 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
             streamProviders.forEach { (providerMeta, crossMatcherApi, mediaLinkApi) ->
                 sendCrossMatchingMessage(providerMeta)
 
-                val crossMatchedMedia = getCrossMatchedMedia(media, crossMatcherApi)
-                if (crossMatchedMedia == null) {
-                    warnLog(
-                        "Cross-matching failed for stream links provider ${providerMeta.name} with media ${media.title} (${media.id})"
-                    )
-                    return@forEach
-                }
+                val success = withProviderTimeout(timeout, onTimeout = hasValidLinks) {
+                    val crossMatchedMedia = getCrossMatchedMedia(media, crossMatcherApi)
+                    if (crossMatchedMedia == null) {
+                        warnLog(
+                            "Cross-matching failed for stream links provider ${providerMeta.name} with media ${media.title} (${media.id})"
+                        )
+                        return@withProviderTimeout false
+                    }
 
-                var crossMatchedEpisode: Episode? = null
-                if (crossMatchedMedia is Show && episode != null) {
-                    val provider = providersMap[providerMeta.id] ?: return@forEach
-                    val plugin = provider.plugin ?: return@forEach
-                    val metadataApi = safeCall { plugin.getMetadataApi(context) } ?: return@forEach
+                    var crossMatchedEpisode: Episode? = null
+                    if (crossMatchedMedia is Show && episode != null) {
+                        val provider = providersMap[providerMeta.id] ?: return@withProviderTimeout false
+                        val plugin = provider.plugin ?: return@withProviderTimeout false
+                        val metadataApi = safeCall { plugin.getMetadataApi(context) }
+                            ?: return@withProviderTimeout false
 
-                    crossMatchedEpisode = getCrossMatchedEpisode(
-                        crossMatchedShow = crossMatchedMedia,
-                        referenceEpisode = episode,
-                        metadataApi = metadataApi
-                    )
-                }
+                        crossMatchedEpisode = getCrossMatchedEpisode(
+                            crossMatchedShow = crossMatchedMedia,
+                            referenceEpisode = episode,
+                            metadataApi = metadataApi
+                        )
+                    }
 
-                if (crossMatchedMedia is Show && crossMatchedEpisode == null) {
-                    send(LoadLinksState.Unavailable())
-                    return@forEach
-                }
+                    if (crossMatchedMedia is Show && crossMatchedEpisode == null) {
+                        send(LoadLinksState.Unavailable())
+                        return@withProviderTimeout false
+                    }
 
-                val success = try {
-                    processProvider(
-                        ownerId = userId,
-                        mediaId = media.id,
-                        providerId = media.providerId,
-                        media = crossMatchedMedia,
-                        episode = crossMatchedEpisode,
-                        mediaLinksApi = mediaLinkApi,
-                    )
-                } catch (e: Throwable) {
-                    errorLog(e)
-                    false
+                    try {
+                        processProvider(
+                            ownerId = userId,
+                            mediaId = media.id,
+                            providerId = media.providerId,
+                            media = crossMatchedMedia,
+                            episode = crossMatchedEpisode,
+                            mediaLinksApi = mediaLinkApi,
+                        )
+                    } catch (e: Throwable) {
+                        errorLog(e)
+                        false
+                    }
                 }
 
                 if (success) {
@@ -294,14 +316,43 @@ internal class GetMediaLinksUseCaseImpl @Inject constructor(
             )
         }
 
-        val updatedLinks = mediaLinksRepository.getLinksByProvider(
+        return hasValidLinks(
+            ownerId = ownerId,
+            providerId = providerId,
+            mediaId = mediaId,
+            episode = episode,
+        )
+    }
+
+    private suspend fun hasValidLinks(
+        ownerId: String,
+        providerId: String,
+        mediaId: String,
+        episode: Episode?,
+    ): Boolean {
+        val links = mediaLinksRepository.getLinksByProvider(
             ownerId = ownerId,
             providerId = providerId,
             mediaId = mediaId,
             episodeNumber = episode?.number,
             seasonNumber = episode?.season
         )
-        return updatedLinks != null && updatedLinks.hasValidLinks
+        return links != null && links.hasValidLinks
+    }
+
+    private suspend fun withProviderTimeout(
+        timeout: Duration,
+        onTimeout: suspend () -> Boolean,
+        block: suspend () -> Boolean,
+    ): Boolean {
+        if (!timeout.isPositive()) return block()
+
+        val attempt = appDispatchers.ioScope.async { block() }
+        return try {
+            withTimeoutOrNull(timeout) { attempt.await() } ?: onTimeout()
+        } finally {
+            attempt.cancel()
+        }
     }
 
     private suspend fun getCrossMatchedMedia(
