@@ -30,6 +30,7 @@ internal class DeepLinkNavigator(
     private val navigator: DestinationsNavigator,
     private val onLeavePlayer: () -> Unit,
     private val onSearch: (String) -> Unit,
+    private val onDeliverUri: (String) -> Unit,
 ) {
     private val currentScreen: DestinationSpec?
         get() = navController.currentBackStackEntry?.destination()
@@ -39,7 +40,7 @@ internal class DeepLinkNavigator(
             .find { navigator.getBackStackEntry(it.startDestination) != null }
             ?: HomeGraph
 
-    fun open(action: DeepLinkAction) {
+    fun open(action: DeepLinkAction, link: PendingDeepLink) {
         leavePlayer()
 
         when (action) {
@@ -52,9 +53,7 @@ internal class DeepLinkNavigator(
                 )
             }
 
-            is DeepLinkAction.OpenProviderSettings -> navigator.navigate(
-                ProviderSettingsScreenDestination(id = action.providerId),
-            )
+            is DeepLinkAction.OpenProviderSettings -> openProviderSettings(action.providerId, link)
 
             is DeepLinkAction.OpenAddProvider -> {
                 navigator.navigate(
@@ -116,6 +115,23 @@ internal class DeepLinkNavigator(
         }
 
         navigator.navigate(direction)
+    }
+
+    private fun openProviderSettings(providerId: String, link: PendingDeepLink) {
+        val isShowing = currentScreen == ProviderSettingsScreenDestination &&
+            navController.currentBackStackEntry
+                ?.let { ProviderSettingsScreenDestination.argsFrom(it.arguments).id } == providerId
+
+        if (!shouldOpenProviderSettings(link, isShowing)) return
+
+        onDeliverUri(link.uri)
+        navigator.navigate(ProviderSettingsScreenDestination(id = providerId)) {
+            if (isShowing) {
+                popUpTo(ProviderSettingsScreenDestination) {
+                    inclusive = true
+                }
+            }
+        }
     }
 
     private fun openSearch(query: String?) {

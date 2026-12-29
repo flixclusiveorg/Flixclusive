@@ -63,6 +63,28 @@ class DeepLinkGateTest {
     }
 
     @Test
+    fun `provider settings should open when they are not showing`() {
+        listOf(true, false).forEach {
+            val link = PendingDeepLink(LOGIN_LINK, isConsumed = it)
+
+            expectThat(shouldOpenProviderSettings(link, isShowing = false)).describedAs("$it").isTrue()
+        }
+    }
+
+    @Test
+    fun `showing provider settings should stay when they consumed the link`() {
+        val link = PendingDeepLink(LOGIN_LINK, isConsumed = true)
+
+        expectThat(shouldOpenProviderSettings(link, isShowing = true)).isFalse()
+    }
+
+    @Test
+    fun `showing provider settings should reopen when they missed the link data`() {
+        expectThat(shouldOpenProviderSettings(PendingDeepLink(LOGIN_LINK), isShowing = true)).isTrue()
+        expectThat(shouldOpenProviderSettings(PendingDeepLink(SETTINGS_LINK), isShowing = true)).isFalse()
+    }
+
+    @Test
     fun `a view intent should be accepted`() {
         expectThat(shouldAcceptIntent(Intent.ACTION_VIEW, flags = 0, isRestored = false)).isTrue()
         expectThat(shouldAcceptIntent(Intent.ACTION_VIEW, Intent.FLAG_ACTIVITY_NEW_TASK, isRestored = false)).isTrue()
@@ -88,3 +110,5 @@ class DeepLinkGateTest {
 }
 
 private const val USER_ID = "user"
+private const val SETTINGS_LINK = "flixclusive://provider/p/settings"
+private const val LOGIN_LINK = "$SETTINGS_LINK?code=c"

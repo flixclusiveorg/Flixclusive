@@ -1,6 +1,7 @@
 package com.flixclusive.mobile
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -151,11 +153,18 @@ private fun MobileActivity.MobileAppContent(viewModel: MobileAppViewModel = acti
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             },
             onSearch = viewModel::onRequestSearch,
+            onDeliverUri = { intent = Intent(Intent.ACTION_VIEW, it.toUri()) },
         )
     }
 
     LaunchedEffect(canOpenDeepLinks) {
         viewModel.onDeepLinkAvailabilityChange(canOpenDeepLinks)
+    }
+
+    LaunchedEffect(currentSelectedScreen) {
+        if (currentSelectedScreen != ProviderSettingsScreenDestination) {
+            intent.data = null
+        }
     }
 
     LaunchedEffect(deepLinkState, canOpenDeepLinks) {
@@ -164,7 +173,7 @@ private fun MobileActivity.MobileAppContent(viewModel: MobileAppViewModel = acti
 
         when (val action = resolved.action) {
             is DeepLinkAction.Fail -> context.showToast(action.message.asString(context))
-            else -> deepLinkNavigator.open(action)
+            else -> deepLinkNavigator.open(action, resolved.link)
         }
     }
 

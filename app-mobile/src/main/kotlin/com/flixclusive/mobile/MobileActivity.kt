@@ -44,8 +44,7 @@ internal class MobileActivity : ComponentActivity() {
             Composer.setDiagnosticStackTraceMode(ComposeStackTraceMode.SourceInformation)
         }
 
-        receiveDeepLink(launchIntent, isRestored = savedInstanceState != null)
-        addOnNewIntentListener { receiveDeepLink(it, isRestored = false) }
+        receiveDeepLink(launchIntent, launchIntent.dataString, isRestored = savedInstanceState != null)
 
         observeProviderUpdateInfo()
         resumeInterruptedDownloads()
@@ -63,6 +62,13 @@ internal class MobileActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        val uri = intent.dataString
+        super.onNewIntent(intent)
+
+        receiveDeepLink(intent, uri, isRestored = false)
+    }
+
     override fun onDestroy() {
         // Make sure to properly destroy the WebView to prevent memory leaks
         viewModel.hideWebViewDriver()
@@ -70,16 +76,15 @@ internal class MobileActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun receiveDeepLink(intent: Intent, isRestored: Boolean) {
+    private fun receiveDeepLink(intent: Intent, uri: String?, isRestored: Boolean) {
         if (!shouldAcceptIntent(intent.action, intent.flags, isRestored)) return
 
-        val uri = intent.dataString.orEmpty()
-        if (parseDeepLink(uri) == null) {
+        if (uri == null || parseDeepLink(uri) == null) {
             showToast(getString(R.string.deep_link_invalid))
             return
         }
 
-        viewModel.onReceiveDeepLink(uri)
+        viewModel.onReceiveDeepLink(uri, isConsumed = intent.data == null)
     }
 
     /** Picks downloads back up after a force close. Gated on STARTED rather than run straight from

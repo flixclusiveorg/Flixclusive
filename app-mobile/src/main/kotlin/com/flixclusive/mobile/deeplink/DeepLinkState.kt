@@ -5,6 +5,7 @@ import kotlinx.coroutines.CompletableJob
 
 internal class PendingDeepLink(
     val uri: String,
+    val isConsumed: Boolean = false,
 )
 
 internal sealed interface DeepLinkState {

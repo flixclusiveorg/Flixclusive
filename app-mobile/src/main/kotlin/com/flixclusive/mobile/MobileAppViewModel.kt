@@ -315,10 +315,10 @@ internal class MobileAppViewModel @Inject constructor(
         pendingDeepLink.value = link
     }
 
-    fun onReceiveDeepLink(uri: String) {
+    fun onReceiveDeepLink(uri: String, isConsumed: Boolean) {
         if (pendingDeepLink.value?.uri == uri) return
 
-        setPendingDeepLink(PendingDeepLink(uri))
+        setPendingDeepLink(PendingDeepLink(uri, isConsumed))
     }
 
     fun onDeepLinkAvailabilityChange(canOpen: Boolean) {

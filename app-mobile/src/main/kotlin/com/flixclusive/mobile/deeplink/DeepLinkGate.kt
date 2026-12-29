@@ -28,6 +28,9 @@ private val blockingRoutes = setOf<Route>(
 internal fun canOpenDeepLink(state: StartupState, currentRoute: Route): Boolean =
     state is StartupState.Ready && currentRoute !in blockingRoutes
 
+internal fun shouldOpenProviderSettings(link: PendingDeepLink, isShowing: Boolean): Boolean =
+    !isShowing || (!link.isConsumed && '?' in link.uri)
+
 internal fun shouldAcceptIntent(action: String?, flags: Int, isRestored: Boolean): Boolean =
     !isRestored &&
         action == Intent.ACTION_VIEW &&
