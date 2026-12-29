@@ -45,6 +45,7 @@ import com.flixclusive.core.presentation.common.extensions.placeholderEffect
 import com.flixclusive.core.presentation.common.util.DummyDataForPreview
 import com.flixclusive.core.presentation.mobile.theme.FlixclusiveTheme
 import com.flixclusive.domain.provider.model.EpisodeWithProgress
+import com.flixclusive.feature.mobile.player.util.extensions.isSameEpisode
 import com.flixclusive.model.media.common.tv.Episode
 import com.flixclusive.model.media.common.tv.Season
 import kotlin.random.Random
@@ -63,7 +64,7 @@ internal fun EpisodeCard(
     val cardEmphasisColor = MaterialTheme.colorScheme.primary
     val progressEmphasisColor = MaterialTheme.colorScheme.tertiary
 
-    val isSelected = currentEpisodeSelected == data
+    val isSelected = currentEpisodeSelected.isSameEpisode(data.episode)
     val progress = data.progress
 
     val overlayColor = Brush.verticalGradient(
@@ -78,7 +79,7 @@ internal fun EpisodeCard(
                 )
             }
     )
-    val progressColor = remember {
+    val progressColor = remember(isSelected, progressEmphasisColor, cardEmphasisColor) {
         when (isSelected) {
             true -> progressEmphasisColor
             false -> cardEmphasisColor

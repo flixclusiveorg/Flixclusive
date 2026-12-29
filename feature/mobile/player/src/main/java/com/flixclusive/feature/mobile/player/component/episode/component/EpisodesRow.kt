@@ -13,10 +13,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.fastAny
 import com.flixclusive.core.presentation.common.extensions.fadingEdge
 import com.flixclusive.core.util.exception.safeCall
 import com.flixclusive.domain.provider.model.SeasonWithProgress
+import com.flixclusive.feature.mobile.player.util.extensions.isSameEpisode
 import com.flixclusive.model.media.common.tv.Episode
 
 @Composable
@@ -33,13 +33,9 @@ internal fun EpisodesRow(
         snapshotFlow { seasonData() }
             .collect { data ->
                 safeCall {
-                    if (data?.episodes?.fastAny { it == currentEpisodeSelected } == true) {
-                        listState.animateScrollToItem(
-                            index = currentEpisodeSelected.number - 1
-                        )
-                    } else {
-                        listState.animateScrollToItem(0)
-                    }
+                    val index = data?.episodes?.indexOfFirst { currentEpisodeSelected.isSameEpisode(it.episode) }
+
+                    listState.animateScrollToItem(index?.coerceAtLeast(0) ?: 0)
                 }
             }
     }
