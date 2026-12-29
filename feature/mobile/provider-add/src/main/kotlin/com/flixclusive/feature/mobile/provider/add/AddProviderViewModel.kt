@@ -30,6 +30,7 @@ import com.flixclusive.domain.provider.usecase.manage.LoadProviderUseCase
 import com.flixclusive.domain.provider.usecase.manage.ProviderResult
 import com.flixclusive.domain.provider.usecase.manage.UnloadProviderUseCase
 import com.flixclusive.domain.provider.usecase.updater.UpdateProviderUseCase
+import com.flixclusive.domain.provider.util.extensions.cancelProviderDownload
 import com.flixclusive.domain.provider.util.extensions.toRepository
 import com.flixclusive.domain.provider.util.extractGithubInfoFromLink
 import com.flixclusive.feature.mobile.provider.add.filter.AddProviderFilterType
@@ -60,9 +61,10 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,8 +79,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 // TODO: Make installAndLoadProvider a use case so it can work
@@ -109,7 +113,7 @@ internal class AddProviderViewModel @Inject constructor(
     private var installSelectionJob: Job? = null
     private var initJob: Job? = null
 
-    private val providerJobs = HashMap<String, Job?>()
+    private val providerJobs = ConcurrentHashMap<String, Job>()
     val providerInstallStates = mutableStateMapOf<String, ProviderInstallState>()
 
     private val _selected = MutableStateFlow(persistentSetOf<ProviderMetadata>())
@@ -189,7 +193,10 @@ internal class AddProviderViewModel @Inject constructor(
     private suspend fun refreshInstallState(provider: ProviderMetadata) {
         val state = getInstallState(provider)
         val isBusy = when (providerInstallStates[provider.id]) {
-            is ProviderInstallState.Installing, ProviderInstallState.Uninstalling -> true
+            is ProviderInstallState.Installing,
+            ProviderInstallState.Loading,
+            ProviderInstallState.Uninstalling -> true
+
             else -> false
         }
 
@@ -198,8 +205,10 @@ internal class AddProviderViewModel @Inject constructor(
         }
     }
 
-    private suspend fun onUpdateProvider(provider: ProviderMetadata) {
-        val initialState = providerInstallStates[provider.id] ?: ProviderInstallState.NotInstalled
+    private suspend fun onUpdateProvider(
+        provider: ProviderMetadata,
+        initialState: ProviderInstallState,
+    ) {
         try {
             updateProvider(provider).collect { result ->
                 when (result) {
@@ -208,10 +217,7 @@ internal class AddProviderViewModel @Inject constructor(
                     }
 
                     is DownloadProviderResult.Downloading -> {
-                        providerInstallStates[provider.id] = ProviderInstallState.Installing(
-                            progress = result.progress,
-                            downloadId = result.downloadId,
-                        )
+                        providerInstallStates[provider.id] = result.toInstallState()
                     }
 
                     is DownloadProviderResult.Success -> {
@@ -219,6 +225,9 @@ internal class AddProviderViewModel @Inject constructor(
                     }
                 }
             }
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            providerInstallStates[provider.id] = initialState
         } catch (e: Throwable) {
             _uiState.update {
                 it.copy(providerExceptions = it.providerExceptions + ProviderWithThrowable(provider, e))
@@ -228,7 +237,6 @@ internal class AddProviderViewModel @Inject constructor(
     }
 
     private suspend fun onInstallProvider(provider: ProviderMetadata) {
-        val initialState = providerInstallStates[provider.id] ?: ProviderInstallState.NotInstalled
         try {
             infoLog("Downloading and installing provider: ${provider.name}")
             installProvider(provider)
@@ -239,14 +247,11 @@ internal class AddProviderViewModel @Inject constructor(
                         }
 
                         is DownloadProviderResult.Downloading -> {
-                            providerInstallStates[provider.id] = ProviderInstallState.Installing(
-                                progress = result.progress,
-                                downloadId = result.downloadId,
-                            )
+                            providerInstallStates[provider.id] = result.toInstallState()
                         }
 
                         is DownloadProviderResult.Success -> {
-                            Unit
+                            providerInstallStates[provider.id] = ProviderInstallState.Loading
                         }
                     }
                 }.catch { throw it }
@@ -262,12 +267,19 @@ internal class AddProviderViewModel @Inject constructor(
                 .collect()
 
             providerInstallStates[provider.id] = ProviderInstallState.Installed
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            providerInstallStates[provider.id] = ProviderInstallState.NotInstalled
         } catch (e: Throwable) {
             _uiState.update {
                 it.copy(providerExceptions = it.providerExceptions + ProviderWithThrowable(provider, e))
             }
             val isInstalled = getInstalledProvider(provider.id) != null
-            providerInstallStates[provider.id] = if (isInstalled) ProviderInstallState.Installed else initialState
+            providerInstallStates[provider.id] = if (isInstalled) {
+                ProviderInstallState.Installed
+            } else {
+                ProviderInstallState.NotInstalled
+            }
         }
     }
 
@@ -293,14 +305,14 @@ internal class AddProviderViewModel @Inject constructor(
 
     private suspend fun onCancelDownload(
         downloadId: String,
-        provider: ProviderMetadata
+        provider: ProviderMetadata,
+        installJob: Job?,
     ) {
         try {
-            providerJobs[provider.id]?.cancel()
-            cancelDownload(downloadId)
+            cancelDownload.cancelProviderDownload(downloadId, installJob)
             providerInstallStates[provider.id] = getInstallState(provider)
-        } catch (_: CancellationException) {
-            // No-op
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             _uiState.update {
                 it.copy(providerExceptions = it.providerExceptions + ProviderWithThrowable(provider, e))
@@ -411,28 +423,30 @@ internal class AddProviderViewModel @Inject constructor(
             _selected.value = _selected.value.clear()
             val oldTempInstallStates = providerInstallStates.toMap()
 
-            selected.forEach {
-                providerJobs[it.id]?.cancel()
-                providerInstallStates[it.id] = ProviderInstallState.Installing(
+            val jobs = selected.associate { selectedProvider ->
+                providerJobs[selectedProvider.id]?.cancel()
+                providerInstallStates[selectedProvider.id] = ProviderInstallState.Installing(
                     progress = 0f,
-                    downloadId = "batch-${it.id}",
+                    downloadId = "batch-${selectedProvider.id}",
                 )
+
+                val job = launch(start = CoroutineStart.LAZY) {
+                    val installState =
+                        oldTempInstallStates[selectedProvider.id] ?: ProviderInstallState.NotInstalled
+                    when (installState) {
+                        is ProviderInstallState.NotInstalled -> onInstallProvider(selectedProvider)
+                        is ProviderInstallState.Outdated -> onUpdateProvider(selectedProvider, installState)
+                        else -> Unit
+                    }
+                }
+                providerJobs[selectedProvider.id] = job
+                selectedProvider.id to job
             }
 
             batches.forEach { batch ->
-                val deferred = batch.map { selectedProvider ->
-                    async {
-                        val installState =
-                            oldTempInstallStates[selectedProvider.id] ?: ProviderInstallState.NotInstalled
-                        when (installState) {
-                            is ProviderInstallState.NotInstalled -> onInstallProvider(selectedProvider)
-                            is ProviderInstallState.Outdated -> onUpdateProvider(selectedProvider)
-                            else -> Unit
-                        }
-                    }
-                }
-
-                deferred.awaitAll()
+                val batchJobs = batch.mapNotNull { jobs[it.id] }
+                batchJobs.forEach { it.start() }
+                batchJobs.joinAll()
             }
 
             _uiState.update { it.copy(isInstallingProviders = false) }
@@ -441,18 +455,23 @@ internal class AddProviderViewModel @Inject constructor(
 
     fun onToggleInstallState(provider: ProviderMetadata) {
         val job = providerJobs[provider.id]
+        val currentState = providerInstallStates[provider.id] ?: ProviderInstallState.NotInstalled
+        val isBatchBlocking = installSelectionJob?.isActive == true &&
+            currentState !is ProviderInstallState.NotInstalled
         if (
-            (job?.isActive == true || installSelectionJob?.isActive == true) &&
-            providerInstallStates[provider.id] !is ProviderInstallState.Installing
+            (job?.isActive == true || isBatchBlocking) &&
+            currentState !is ProviderInstallState.Installing
         ) {
             return
         }
 
+        if (currentState is ProviderInstallState.Installing) job?.cancel()
+
         providerJobs[provider.id] = appDispatchers.ioScope.launch {
-            when (val state = providerInstallStates[provider.id] ?: ProviderInstallState.NotInstalled) {
-                is ProviderInstallState.Installing -> onCancelDownload(state.downloadId, provider)
+            when (val state = currentState) {
+                is ProviderInstallState.Installing -> onCancelDownload(state.downloadId, provider, job)
                 is ProviderInstallState.Installed -> onUninstallProvider(provider)
-                is ProviderInstallState.Outdated -> onUpdateProvider(provider)
+                is ProviderInstallState.Outdated -> onUpdateProvider(provider, state)
                 is ProviderInstallState.NotInstalled -> onInstallProvider(provider)
                 else -> Unit
             }
@@ -508,6 +527,15 @@ internal class AddProviderViewModel @Inject constructor(
     fun consumeProviderExceptions() {
         _uiState.update { it.copy(providerExceptions = emptyList()) }
     }
+}
+
+private fun DownloadProviderResult.Downloading.toInstallState(): ProviderInstallState {
+    if (progress >= 100f) return ProviderInstallState.Loading
+
+    return ProviderInstallState.Installing(
+        progress = progress.coerceIn(0f, 99f),
+        downloadId = downloadId,
+    )
 }
 
 @Immutable

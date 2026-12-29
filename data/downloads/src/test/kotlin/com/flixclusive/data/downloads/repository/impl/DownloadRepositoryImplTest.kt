@@ -6,11 +6,14 @@ import com.flixclusive.core.network.download.CoroutineDownloader
 import com.flixclusive.core.network.download.DownloadProgress
 import com.flixclusive.core.testing.dispatcher.DispatcherTestDefaults
 import com.flixclusive.core.util.log.LogRule
+import com.flixclusive.data.downloads.model.DownloadState
 import com.flixclusive.data.downloads.model.DownloadStatus
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.consumeAsFlow
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Before
@@ -370,6 +374,119 @@ class DownloadRepositoryImplTest {
                 oldTransferEnded.complete(Unit)
                 advanceUntilIdle()
                 downloadRepository.executeDownload(downloadId, url, mockFile)
+                advanceUntilIdle()
+
+                expectThat(expectMostRecentItem().status).isEqualTo(DownloadStatus.COMPLETED)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `when a running download is cancelled then observers end on cancelled without an error`() =
+        runTest(testDispatcher) {
+            val downloadId = "test_download_1"
+            val url = "https://example.com/provider.flx"
+
+            every { coroutineDownloader.download(url, mockFile) } returns flow {
+                emit(DownloadProgress(500L, 1000L, 50f, isComplete = false))
+                awaitCancellation()
+            }
+
+            val lateStates = mutableListOf<DownloadState>()
+            downloadRepository.getDownloadState(downloadId).test {
+                downloadRepository.executeDownload(downloadId, url, mockFile)
+                advanceUntilIdle()
+                expectThat(expectMostRecentItem().status).isEqualTo(DownloadStatus.DOWNLOADING)
+
+                val slowObserver = launch(start = CoroutineStart.UNDISPATCHED) {
+                    downloadRepository.getDownloadState(downloadId).collect { lateStates += it }
+                }
+                downloadRepository.cancelDownload(downloadId)
+                advanceUntilIdle()
+
+                val lastState = awaitItem()
+                expectThat(lastState.status).isEqualTo(DownloadStatus.CANCELLED)
+                expectThat(lastState.error).isNull()
+                awaitComplete()
+                slowObserver.join()
+            }
+
+            expectThat(lateStates.last().status).isEqualTo(DownloadStatus.CANCELLED)
+            expectThat(lateStates.last().error).isNull()
+        }
+
+    @Test
+    fun `when a cancelled download fails while stopping then it stays cancelled`() =
+        runTest(testDispatcher) {
+            val downloadId = "test_download_1"
+            val url = "https://example.com/provider.flx"
+
+            every { coroutineDownloader.download(url, mockFile) } returns flow {
+                try {
+                    awaitCancellation()
+                } finally {
+                    throw IOException("Canceled")
+                }
+            }
+
+            val states = mutableListOf<DownloadState>()
+            val observer = launch {
+                downloadRepository.getDownloadState(downloadId).collect { states += it }
+            }
+            downloadRepository.executeDownload(downloadId, url, mockFile)
+            advanceUntilIdle()
+            downloadRepository.cancelDownload(downloadId)
+            advanceUntilIdle()
+            observer.join()
+
+            expectThat(states.last().status).isEqualTo(DownloadStatus.CANCELLED)
+            expectThat(states.last().error).isNull()
+        }
+
+    @Test
+    fun `when progress arrives after a cancel then the download stays cancelled`() =
+        runTest(testDispatcher) {
+            val downloadId = "test_download_1"
+            val url = "https://example.com/provider.flx"
+
+            every { coroutineDownloader.download(url, mockFile) } returns flow {
+                emit(DownloadProgress(500L, 1000L, 50f, isComplete = false))
+                downloadRepository.cancelDownload(downloadId)
+                emit(DownloadProgress(1000L, 1000L, 100f, isComplete = true))
+            }
+
+            val states = mutableListOf<DownloadState>()
+            val observer = launch {
+                downloadRepository.getDownloadState(downloadId).collect { states += it }
+            }
+            runCurrent()
+            downloadRepository.executeDownload(downloadId, url, mockFile)
+            advanceUntilIdle()
+            observer.join()
+
+            expectThat(states.last().status).isEqualTo(DownloadStatus.CANCELLED)
+        }
+
+    @Test
+    fun `when one download is cancelled then the others complete`() =
+        runTest(testDispatcher) {
+            val cancelledUrl = "https://example.com/a.flx"
+            val otherUrl = "https://example.com/b.flx"
+            val otherGate = CompletableDeferred<Unit>()
+
+            every { coroutineDownloader.download(cancelledUrl, mockFile) } returns flow { awaitCancellation() }
+            every { coroutineDownloader.download(otherUrl, mockFile) } returns flow {
+                otherGate.await()
+                emit(DownloadProgress(1000L, 1000L, 100f, isComplete = true))
+            }
+
+            downloadRepository.getDownloadState("other").test {
+                downloadRepository.executeDownload("cancelled", cancelledUrl, mockFile)
+                downloadRepository.executeDownload("other", otherUrl, mockFile)
+                advanceUntilIdle()
+
+                downloadRepository.cancelDownload("cancelled")
+                otherGate.complete(Unit)
                 advanceUntilIdle()
 
                 expectThat(expectMostRecentItem().status).isEqualTo(DownloadStatus.COMPLETED)

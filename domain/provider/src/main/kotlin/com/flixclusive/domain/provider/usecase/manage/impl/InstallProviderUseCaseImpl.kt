@@ -75,6 +75,8 @@ internal class InstallProviderUseCaseImpl @Inject constructor(
                         )
                     },
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 errorLog("Failed to download provider: ${metadata.name}")
                 errorLog(e.cause)
@@ -82,10 +84,6 @@ internal class InstallProviderUseCaseImpl @Inject constructor(
                 send(
                     DownloadProviderResult.Failure(
                         error = when (e) {
-                            is CancellationException -> CancellationException(
-                                context.getString(R.string.error_cancelled_provider_download, metadata.name)
-                            )
-
                             is ExceptionWithUiText -> e.cause ?: e
 
                             else -> e

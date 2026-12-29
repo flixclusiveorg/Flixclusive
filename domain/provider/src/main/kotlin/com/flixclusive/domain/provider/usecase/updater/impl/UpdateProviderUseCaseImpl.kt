@@ -21,6 +21,10 @@ import com.flixclusive.domain.provider.util.extensions.downloadProvider
 import com.flixclusive.model.provider.ProviderMetadata
 import com.flixclusive.model.provider.Repository.Companion.toValidRepositoryLink
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collect
@@ -74,20 +78,26 @@ internal class UpdateProviderUseCaseImpl @Inject constructor(
         val oldFile = File(old.filePath)
         val newFile = File(new.filePath)
 
-        withContext(appDispatchers.io) {
-            oldFile.delete()
-            downloadFile.downloadProvider(
-                metadata = updatedMetadata,
-                file = newFile,
-                onStateChange = { state ->
-                    trySend(
-                        DownloadProviderResult.Downloading(
-                            progress = state.progress.coerceIn(0f, 99f),
-                            downloadId = state.id,
+        try {
+            withContext(appDispatchers.io) {
+                oldFile.delete()
+                newFile.delete()
+                downloadFile.downloadProvider(
+                    metadata = updatedMetadata,
+                    file = newFile,
+                    onStateChange = { state ->
+                        trySend(
+                            DownloadProviderResult.Downloading(
+                                progress = state.progress.coerceIn(0f, 100f),
+                                downloadId = state.id,
+                            )
                         )
-                    )
-                },
-            )
+                    },
+                )
+            }
+        } catch (e: CancellationException) {
+            withContext(NonCancellable + appDispatchers.io) { restoreProviderFile(oldFile) }
+            throw e
         }
 
         if (!newFile.exists()) {
@@ -168,6 +178,9 @@ internal class UpdateProviderUseCaseImpl @Inject constructor(
 
                 updatedProviders.add(provider)
                 null
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                null
             } catch (e: Throwable) {
                 e
             }
@@ -236,19 +249,23 @@ internal class UpdateProviderUseCaseImpl @Inject constructor(
         val directory = file.parentFile ?: return
         val updaterJsonFile = File(directory, ProviderConstants.UPDATER_JSON_FILE)
 
-        val backupFile = File(directory, "${file.name}.bak")
         val backupUpdaterJsonFile = File(directory, "${updaterJsonFile.name}.bak")
 
         withContext(appDispatchers.io) {
-            if (backupFile.exists()) {
-                backupFile.copyTo(target = file, overwrite = true)
-                backupFile.delete()
-            }
+            restoreProviderFile(file)
 
             if (backupUpdaterJsonFile.exists()) {
                 backupUpdaterJsonFile.copyTo(target = updaterJsonFile, overwrite = true)
                 backupUpdaterJsonFile.delete()
             }
         }
+    }
+
+    private fun restoreProviderFile(file: File) {
+        val backupFile = File(file.parentFile, "${file.name}.bak")
+        if (!backupFile.exists()) return
+
+        backupFile.copyTo(target = file, overwrite = true)
+        backupFile.delete()
     }
 }
