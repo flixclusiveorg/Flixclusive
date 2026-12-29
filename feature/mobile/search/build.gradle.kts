@@ -34,4 +34,7 @@ dependencies {
     implementation(libs.stubs.model.media)
     implementation(libs.stubs.model.provider)
     implementation(libs.stubs.provider)
+
+    androidTestImplementation(libs.compose.ui.test)
+    androidTestImplementation(libs.compose.ui.test.manifest)
 }

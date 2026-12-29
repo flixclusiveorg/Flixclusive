@@ -8,6 +8,7 @@ import com.flixclusive.core.datastore.UserSessionDataStore
 import com.flixclusive.core.util.exception.actualMessage
 import com.flixclusive.core.util.exception.safeCall
 import com.flixclusive.core.util.log.errorLog
+import com.flixclusive.data.provider.MediaMetadataHolder
 import com.flixclusive.data.provider.repository.ProviderRepository
 import com.flixclusive.domain.provider.R
 import com.flixclusive.domain.provider.usecase.get.GetCrossMatchedMediaMetadataUseCase
@@ -21,17 +22,31 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.minutes
+
+private val MaxMetadataAge = 30.minutes
 
 internal class GetMediaMetadataUseCaseImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val userSessionDataStore: UserSessionDataStore,
     private val providerRepository: ProviderRepository,
+    private val mediaMetadataHolder: MediaMetadataHolder,
     private val getCrossMatchedMediaMetadata: GetCrossMatchedMediaMetadataUseCase,
     private val appDispatchers: AppDispatchers,
 ) : GetMediaMetadataUseCase {
     override operator fun invoke(media: PartialMedia): Flow<Async<MediaMetadata>> = flow {
         try {
             val userId = userSessionDataStore.currentUserId.filterNotNull().first()
+            val heldMetadata = mediaMetadataHolder.get(
+                ownerId = userId,
+                media = media,
+                maxAge = MaxMetadataAge,
+            )
+            if (heldMetadata != null) {
+                emit(Async.Success(heldMetadata))
+                return@flow
+            }
+
             val provider = providerRepository.getProvider(
                 id = media.providerId,
                 ownerId = userId
@@ -68,6 +83,7 @@ internal class GetMediaMetadataUseCaseImpl @Inject constructor(
                         }
 
                         if (crossMatchedMedia != null) {
+                            mediaMetadataHolder.put(userId, crossMatchedMedia)
                             emit(Async.Success(crossMatchedMedia))
                             return@flow
                         }
@@ -86,6 +102,7 @@ internal class GetMediaMetadataUseCaseImpl @Inject constructor(
                 false -> api.getShow(media)
             }
 
+            mediaMetadataHolder.put(userId, metadata)
             emit(Async.Success(metadata))
         } catch (e: Throwable) {
             errorLog(e)

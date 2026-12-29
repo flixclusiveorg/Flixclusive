@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.lifecycle.runtimeCompose)
+    implementation(libs.reorderable)
     implementation(libs.stubs.provider)
     implementation(libs.stubs.model.provider)
 

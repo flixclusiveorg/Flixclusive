@@ -10,4 +10,8 @@
     <string name="label_provider_capability_streams">Streams</string>
     <string name="label_provider_capability_subs">Subs</string>
     <string name="error_missing_provider_plugin">Provider plugin is not registered, cannot check capabilities.</string>
+    <string name="cross_match_order_explanation">When a title has no links from its own provider, these are tried from top to bottom.</string>
+    <string name="cross_match_order_empty">No enabled provider supports both cross-matching and streams.</string>
+    <string name="action_move_up">Move up</string>
+    <string name="action_move_down">Move down</string>
 </resources>

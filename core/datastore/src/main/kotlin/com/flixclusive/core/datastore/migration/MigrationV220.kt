@@ -29,6 +29,7 @@ internal class MigrationV220(
 ) : DataMigration<Preferences> {
     private companion object {
         val LegacyUserSegmentRegex = Regex("""/user-(\d+)(?=/|$)""")
+        val LenientJson = Json { ignoreUnknownKeys = true }
     }
 
     override suspend fun cleanUp() {
@@ -39,7 +40,7 @@ internal class MigrationV220(
         val mutablePrefs = currentData.toMutablePreferences()
 
         val providerData = mutablePrefs[UserPreferences.PROVIDER_PREFS_KEY] ?: return currentData
-        val oldProviderPrefs = Json.decodeFromString<ProviderPreferencesV213>(providerData)
+        val oldProviderPrefs = LenientJson.decodeFromString<ProviderPreferencesV213>(providerData)
 
         val externalRoot = context.getExternalFilesDir(null)
         migrateLegacyUserFolders(root = File(externalRoot, "providers"))
@@ -52,7 +53,6 @@ internal class MigrationV220(
             ProviderPreferences(
                 shouldWarnBeforeInstall = oldProviderPrefs.shouldWarnBeforeInstall,
                 isAutoUpdateEnabled = oldProviderPrefs.isAutoUpdateEnabled,
-                shouldAddDebugPrefix = oldProviderPrefs.shouldAddDebugPrefix,
                 providers = oldProviderPrefs.providers
             )
         )
@@ -62,7 +62,7 @@ internal class MigrationV220(
 
     override suspend fun shouldMigrate(currentData: Preferences): Boolean {
         val data = currentData[UserPreferences.PROVIDER_PREFS_KEY] ?: return false
-        val providerSettings = Json.decodeFromString<ProviderPreferencesV213>(data)
+        val providerSettings = LenientJson.decodeFromString<ProviderPreferencesV213>(data)
 
         return providerSettings.repositories.isNotEmpty()
     }

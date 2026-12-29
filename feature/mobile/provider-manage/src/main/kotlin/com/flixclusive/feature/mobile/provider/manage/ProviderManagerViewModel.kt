@@ -6,6 +6,7 @@ import androidx.compose.ui.util.fastFilter
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flixclusive.core.common.dispatchers.AppDispatchers
+import com.flixclusive.core.common.domain.Async
 import com.flixclusive.core.common.locale.UiText
 import com.flixclusive.core.common.provider.ProviderWithThrowable
 import com.flixclusive.core.database.entity.provider.InstalledProvider
@@ -17,6 +18,7 @@ import com.flixclusive.core.util.log.warnLog
 import com.flixclusive.data.provider.repository.ProviderRepository
 import com.flixclusive.data.provider.repository.ProviderResponseWrapper
 import com.flixclusive.domain.provider.usecase.get.GetInstalledProviderUseCase
+import com.flixclusive.domain.provider.usecase.manage.InitializeProvidersUseCase
 import com.flixclusive.domain.provider.usecase.manage.UnloadProviderUseCase
 import com.flixclusive.model.provider.Language
 import com.flixclusive.model.provider.ProviderMetadata
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -49,6 +52,7 @@ import com.flixclusive.core.strings.R as LocaleR
 internal class ProviderManagerViewModel @Inject constructor(
     userSessionDataStore: UserSessionDataStore,
     @param:ApplicationContext private val context: Context,
+    initializeProviders: InitializeProvidersUseCase,
     private val unloadProvider: UnloadProviderUseCase,
     private val dataStoreManager: DataStoreManager,
     private val getInstalledProvider: GetInstalledProviderUseCase,
@@ -70,21 +74,29 @@ internal class ProviderManagerViewModel @Inject constructor(
             initialValue = _searchQuery.value,
         )
 
-    private val installedProviders = userSessionDataStore
-        .currentUserId
-        .filterNotNull()
-        .flatMapLatest { userId ->
+    private val installedProviders = combine(
+        userSessionDataStore.currentUserId.filterNotNull(),
+        initializeProviders.isInitializing,
+        ::Pair,
+    ).flatMapLatest { (userId, isInitializing) ->
+        if (isInitializing) {
+            flowOf(Async.Loading)
+        } else {
             providerRepository
                 .getProvidersAsFlow(ownerId = userId)
                 .debounce(600.milliseconds)
+                .map { Async.Success(it) }
         }
+    }
 
     val providers = combine(
         _uiState.map { it.isSearching }.distinctUntilChanged(),
         _searchQuery.debounce(800.milliseconds).distinctUntilChanged(),
         installedProviders,
     ) { isSearching, query, providers ->
-        providers
+        if (providers !is Async.Success) return@combine Async.Loading
+
+        val items = providers.data
             .map { wrapper ->
                 ProviderWithCapabilities(
                     metadata = wrapper.metadata ?: getFallbackProviderMetadata(wrapper.provider),
@@ -99,10 +111,12 @@ internal class ProviderManagerViewModel @Inject constructor(
                     metadata.name.contains(query, ignoreCase = true)
                 }
             }
+
+        Async.Success(items)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(15_000),
-        initialValue = emptyList(),
+        initialValue = Async.Loading,
     )
 
     val isFirstTimeOnProvidersScreen = dataStoreManager

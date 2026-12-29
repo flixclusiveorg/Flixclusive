@@ -103,6 +103,8 @@ fun LibraryDetailsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchItems by viewModel.searchItems.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val items by viewModel.items.collectAsStateWithLifecycle()
+    val selectedItems by viewModel.selectedItems.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -121,11 +123,11 @@ fun LibraryDetailsScreen(
             if (searchQuery.isNotEmpty() && uiState.isShowingSearchBar) {
                 searchItems
             } else {
-                viewModel.items
+                items
             }
         },
         searchQuery = { searchQuery },
-        selectedItems = { viewModel.selectedItems },
+        selectedItems = { selectedItems },
         onGoBack = navigator::navigateBack,
         onViewMedia = navigator::navigateToMediaScreen,
         onLongClickItem = {

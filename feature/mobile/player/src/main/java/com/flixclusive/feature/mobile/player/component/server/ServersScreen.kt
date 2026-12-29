@@ -46,8 +46,8 @@ import com.flixclusive.core.strings.R as LocaleR
 @Composable
 internal fun ServersScreen(
     servers: () -> List<PlayerServer>,
-    currentServer: () -> Int,
-    onServerChange: (Int) -> Unit,
+    currentServer: () -> String?,
+    onServerChange: (String) -> Unit,
     providers: () -> List<ProviderMetadata>,
     currentProvider: () -> ProviderMetadata,
     onProviderChange: (ProviderMetadata) -> Unit,
@@ -60,6 +60,12 @@ internal fun ServersScreen(
             providers()
                 .indexOfFirst { it.id == currentProvider().id }
                 .coerceAtLeast(0)
+        }
+    }
+
+    val selectedServerIndex by remember {
+        derivedStateOf {
+            servers().indexOfFirst { it.url == currentServer() }
         }
     }
 
@@ -135,8 +141,8 @@ internal fun ServersScreen(
                     contentDescription = stringResource(id = LocaleR.string.servers),
                     label = stringResource(id = LocaleR.string.servers),
                     items = servers(),
-                    selectedIndex = currentServer(),
-                    onItemClick = onServerChange,
+                    selectedIndex = selectedServerIndex,
+                    onItemClick = { onServerChange(servers()[it].url) },
                     onItemLongClick = {
                         val item = servers()[it]
                         val data = """

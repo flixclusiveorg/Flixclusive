@@ -1,13 +1,5 @@
 package com.flixclusive.feature.mobile.player.util.extensions
 
-import com.flixclusive.core.database.entity.watched.EpisodeProgress
+import com.flixclusive.model.media.common.tv.Episode
 
-internal fun EpisodeProgress.isSameEpisode(
-    otherEpisode: Int,
-    otherSeason: Int,
-    otherMediaId: String
-): Boolean {
-    return mediaId == otherMediaId &&
-        seasonNumber == otherSeason &&
-        episodeNumber == otherEpisode
-}
+internal fun Episode.isSameEpisode(other: Episode): Boolean = season == other.season && number == other.number

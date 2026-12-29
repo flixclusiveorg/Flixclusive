@@ -16,6 +16,8 @@ interface NavigatorSettingsScreen :
 
     fun navigateToProviderManagerScreen()
 
+    fun navigateToCrossMatchOrderScreen()
+
     fun navigateToDownloadsScreen()
 
     fun navigateToUrl(url: String)

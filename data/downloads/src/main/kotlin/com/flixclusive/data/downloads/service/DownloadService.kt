@@ -19,10 +19,12 @@ import com.flixclusive.core.common.dispatchers.AppDispatchers
 import com.flixclusive.data.downloads.model.DownloadStatus
 import com.flixclusive.data.downloads.repository.DownloadRepository
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -40,7 +42,7 @@ class DownloadService : Service() {
     lateinit var appDispatchers: AppDispatchers
 
     private lateinit var wakeLock: PowerManager.WakeLock
-    internal val activeDownloads = mutableMapOf<String, Job>() // Internal for testing
+    internal val activeDownloads = ConcurrentHashMap<String, Job>() // Internal for testing
 
     private val lastUpdateTimes = ConcurrentHashMap<Int, Long>()
     private val notificationThrottleMs = 1000L
@@ -48,6 +50,9 @@ class DownloadService : Service() {
     // Do not cancel this scope directly - use stopServiceJob to manage service stopping logic
     private val serviceScope by lazy { CoroutineScope(appDispatchers.io + SupervisorJob()) }
     private var stopServiceJob: Job? = null
+
+    @Volatile
+    private var lastStartId = 0
 
     /**
      * Binder for testing purposes - allows tests to access service internals
@@ -119,6 +124,8 @@ class DownloadService : Service() {
         flags: Int,
         startId: Int,
     ): Int {
+        lastStartId = startId
+
         when (intent?.action) {
             ACTION_START_DOWNLOAD -> {
                 val downloadId = intent.getStringExtra(EXTRA_DOWNLOAD_ID) ?: return START_NOT_STICKY
@@ -176,31 +183,29 @@ class DownloadService : Service() {
         val notificationId = downloadId.hashCode()
         safeStartForeground(notificationId, createNotification(fileName, downloadId))
 
+        val downloadState = downloadRepository.getDownloadState(downloadId)
+        downloadRepository.executeDownload(downloadId, url, File(filePath, fileName))
+
         val job = serviceScope.launch {
             try {
-                val file = File(filePath, fileName)
-
-                downloadRepository.executeDownload(downloadId, url, file)
-                downloadRepository.getDownloadState(downloadId).collect { state ->
+                downloadState.collect { state ->
                     val progress = truncate(state.progress * 100) / 100
                     updateNotification(notificationId, fileName, downloadId, progress, state.status)
 
                     if (state.status.isFinished) {
-                        activeDownloads.remove(downloadId)
+                        activeDownloads.remove(downloadId, coroutineContext.job)
                     }
 
                     if (activeDownloads.isEmpty()) {
                         scheduleServiceStop()
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 e.printStackTrace()
-                activeDownloads.remove(downloadId)
-                if (activeDownloads.isEmpty()) {
-                    stopForegroundCompat()
-                    releaseWakeLockIfNeeded()
-                    stopSelf()
-                }
+                activeDownloads.remove(downloadId, coroutineContext.job)
+                stopIfIdle()
             }
         }
 
@@ -216,10 +221,13 @@ class DownloadService : Service() {
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.cancel(notificationId)
 
-        if (activeDownloads.isEmpty()) {
+        stopIfIdle()
+    }
+
+    private fun stopIfIdle() {
+        if (activeDownloads.isEmpty() && stopSelfResult(lastStartId)) {
             stopForegroundCompat()
             releaseWakeLockIfNeeded()
-            stopSelf()
         }
     }
 
@@ -227,11 +235,7 @@ class DownloadService : Service() {
         stopServiceJob?.cancel() // Cancel any existing stop job
         stopServiceJob = serviceScope.launch {
             delay(delayMs.milliseconds) // Wait for 5 seconds before stopping the service
-            if (activeDownloads.isEmpty()) {
-                stopForegroundCompat()
-                releaseWakeLockIfNeeded()
-                stopSelf()
-            }
+            stopIfIdle()
         }
     }
 

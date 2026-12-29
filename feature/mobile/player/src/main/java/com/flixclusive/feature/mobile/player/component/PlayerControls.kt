@@ -113,8 +113,9 @@ internal fun PlayerControls(
     currentProvider: () -> ProviderMetadata?,
     providers: () -> List<ProviderMetadata>,
     servers: () -> List<PlayerServer>,
-    currentServer: () -> Int,
-    onServerChange: (Int) -> Unit,
+    currentServer: () -> String?,
+    isOnline: () -> Boolean,
+    onServerChange: (String) -> Unit,
     onServerFail: (String) -> Unit,
     onProviderChange: (ProviderMetadata) -> Unit,
     onResizeModeChange: (ResizeMode) -> Unit,
@@ -198,10 +199,11 @@ internal fun PlayerControls(
     }
 
     AutoNextServerEffect(
-        key = { key + currentServer },
+        key = { key },
         player = player,
         availableServers = servers,
         currentServer = currentServer,
+        isOnline = isOnline,
         onServerChange = onServerChange,
         onServerFail = onServerFail,
         snackbarState = snackbarState
@@ -229,6 +231,15 @@ internal fun PlayerControls(
                 controlsVisibilityState.hide()
             }
         )
+    }
+
+    val isPanelUnavailable = (uiMode.isEpisodes && seasons().isEmpty()) ||
+        (uiMode.isServers && currentProvider() == null)
+
+    LaunchedEffect(isPanelUnavailable) {
+        if (isPanelUnavailable) {
+            uiMode = UiMode.NONE
+        }
     }
 
     LaunchedEffect(
@@ -437,7 +448,7 @@ internal fun PlayerControls(
                             uiMode = uiMode,
                             onNext = onNext,
                             onToggleUiPanel = { uiMode = it },
-                            onShowEpisodesPanel = currentEpisode?.let {
+                            onShowEpisodesPanel = currentEpisode?.takeIf { seasons().isNotEmpty() }?.let {
                                 { uiMode = UiMode.EPISODES }
                             },
                             // No servers/providers to switch between for local playback.

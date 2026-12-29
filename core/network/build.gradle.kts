@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.flixclusive.library)
+    alias(libs.plugins.flixclusive.testing)
     alias(libs.plugins.flixclusive.hilt)
 }
 
@@ -20,4 +21,6 @@ dependencies {
     implementation(projects.coreStrings)
     implementation(libs.stubs.util)
     implementation(libs.stubs.model.media)
+
+    testImplementation(projects.coreTesting)
 }

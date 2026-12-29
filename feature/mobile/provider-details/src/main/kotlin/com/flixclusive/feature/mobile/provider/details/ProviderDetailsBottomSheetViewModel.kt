@@ -29,13 +29,17 @@ import com.flixclusive.domain.provider.usecase.manage.ProviderResult
 import com.flixclusive.domain.provider.usecase.manage.ToggleCapabilityUseCase
 import com.flixclusive.domain.provider.usecase.manage.UnloadProviderUseCase
 import com.flixclusive.domain.provider.usecase.updater.UpdateProviderUseCase
+import com.flixclusive.domain.provider.util.extensions.cancelProviderDownload
 import com.flixclusive.model.provider.ProviderMetadata
 import com.flixclusive.model.provider.Repository.Companion.toValidRepositoryLink
 import com.flixclusive.provider.capability.MediaLinkType
 import com.ramcosta.composedestinations.generated.providerdetails.navArgs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -222,13 +226,11 @@ internal class ProviderDetailsBottomSheetViewModel @Inject constructor(
             installProvider(provider).collect {
                 if (it is DownloadProviderResult.Failure) throw it.error
                 if (it is DownloadProviderResult.Downloading) {
-                    _installState.value = ProviderInstallState.Installing(
-                        progress = it.progress.coerceIn(0f, 99f),
-                        downloadId = it.downloadId,
-                    )
+                    _installState.value = it.toInstallState()
                 }
             }
 
+            _installState.value = ProviderInstallState.Loading
             val installedProvider = getInstalledProvider(provider.id)!!
 
             loadProvider(installedProvider).collect {
@@ -236,6 +238,9 @@ internal class ProviderDetailsBottomSheetViewModel @Inject constructor(
             }
 
             _installState.value = ProviderInstallState.Installed
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            _installState.value = initialState
         } catch (e: Throwable) {
             _errors.emit(
                 UiText.from(
@@ -279,19 +284,21 @@ internal class ProviderDetailsBottomSheetViewModel @Inject constructor(
     }
 
     private suspend fun onUpdateProvider(provider: ProviderMetadata) {
+        val initialState = _installState.value
+
         try {
             updateProvider(provider).collect {
                 if (it is DownloadProviderResult.Failure) throw it.error
                 if (it is DownloadProviderResult.Downloading) {
-                    _installState.value = ProviderInstallState.Installing(
-                        progress = it.progress,
-                        downloadId = it.downloadId,
-                    )
+                    _installState.value = it.toInstallState()
                 }
                 if (it is DownloadProviderResult.Success) {
                     _installState.value = ProviderInstallState.Installed
                 }
             }
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            _installState.value = initialState
         } catch (e: Throwable) {
             errorLog(e.cause)
 
@@ -308,12 +315,14 @@ internal class ProviderDetailsBottomSheetViewModel @Inject constructor(
         }
     }
 
-    private suspend fun onCancelInstallation(downloadId: String) {
+    private suspend fun onCancelInstallation(downloadId: String, installJob: Job?) {
         try {
-            cancelDownload(downloadId)
+            cancelDownload.cancelProviderDownload(downloadId, installJob)
 
             val installState = getInstallState(navArgs.metadata)
             _installState.value = installState
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             _errors.emit(UiText.from(R.string.error_failed_to_cancel_installation, e.message ?: "Unknown error"))
         }
@@ -351,9 +360,10 @@ internal class ProviderDetailsBottomSheetViewModel @Inject constructor(
     fun onToggleInstallState() {
         if (providerJob?.isActive == true && _installState.value !is ProviderInstallState.Installing) return
 
+        val previousJob = providerJob
         providerJob = viewModelScope.launch {
             when (val state = _installState.value) {
-                is ProviderInstallState.Installing -> onCancelInstallation(state.downloadId)
+                is ProviderInstallState.Installing -> onCancelInstallation(state.downloadId, previousJob)
                 is ProviderInstallState.Installed -> onUninstallProvider(navArgs.metadata)
                 is ProviderInstallState.Outdated -> onUpdateProvider(navArgs.metadata)
                 is ProviderInstallState.NotInstalled -> onInstallProvider(navArgs.metadata)
@@ -376,6 +386,15 @@ internal class ProviderDetailsBottomSheetViewModel @Inject constructor(
     fun toggleCapability(capability: ProviderCapability) {
         toggleCapabilityUseCase(id = navArgs.metadata.id, capability = capability)
     }
+}
+
+private fun DownloadProviderResult.Downloading.toInstallState(): ProviderInstallState {
+    if (progress >= 100f) return ProviderInstallState.Loading
+
+    return ProviderInstallState.Installing(
+        progress = progress.coerceIn(0f, 99f),
+        downloadId = downloadId,
+    )
 }
 
 @Stable

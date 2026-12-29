@@ -134,8 +134,8 @@ private fun PlayerScreenBasePreview() {
         snackbarState.showMessage("Switched to Server 2")
     }
 
-    fun onServerChange(index: Int) {
-        currentServer = index
+    fun onServerChange(url: String) {
+        currentServer = servers.indexOfFirst { it.url == url }
         snackbarState.showMessage("Switched to Server ${currentServer + 1}")
         player.prepare(
             server = PreviewPlayerData.getTestMediaServers()[currentServer],
@@ -153,7 +153,8 @@ private fun PlayerScreenBasePreview() {
                 playerPreferences = playerPrefs,
                 subtitlesPreferences = subtitlePrefs,
                 servers = { servers },
-                currentServer = { currentServer },
+                currentServer = { servers.getOrNull(currentServer)?.url },
+                isOnline = { true },
                 onServerChange = { onServerChange(it) },
                 onBack = { player.release() },
                 media = tvShow,

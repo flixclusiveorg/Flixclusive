@@ -30,12 +30,14 @@ import com.flixclusive.core.datastore.model.user.PlayerPreferences
 import com.flixclusive.core.datastore.model.user.SubtitlesPreferences
 import com.flixclusive.core.datastore.model.user.UserPreferences
 import com.flixclusive.core.navigation.navargs.PlaybackRequest
+import com.flixclusive.core.network.monitor.NetworkMonitor
 import com.flixclusive.core.presentation.player.AppDataSourceFactory
 import com.flixclusive.core.presentation.player.AppPlayer
 import com.flixclusive.core.presentation.player.model.track.PlayerServer
 import com.flixclusive.core.util.log.errorLog
 import com.flixclusive.data.database.repository.WatchProgressRepository
 import com.flixclusive.data.downloads.repository.MediaDownloadRepository
+import com.flixclusive.data.provider.MediaMetadataHolder
 import com.flixclusive.data.provider.ProviderCapability
 import com.flixclusive.data.provider.repository.MediaLinksRepository
 import com.flixclusive.data.provider.repository.ProviderRepository
@@ -45,19 +47,27 @@ import com.flixclusive.domain.downloads.usecase.GetCompletedDownloadFileUseCase
 import com.flixclusive.domain.provider.model.EpisodeWithProgress
 import com.flixclusive.domain.provider.model.SeasonWithProgress
 import com.flixclusive.domain.provider.usecase.get.GetMediaLinksUseCase
+import com.flixclusive.domain.provider.usecase.get.GetMediaMetadataUseCase
 import com.flixclusive.domain.provider.usecase.get.GetNextEpisodeUseCase
 import com.flixclusive.domain.provider.usecase.get.GetProviderMetadataUseCase
 import com.flixclusive.domain.provider.usecase.get.GetSeasonWithWatchProgressUseCase
 import com.flixclusive.domain.provider.usecase.tracker.SyncToScrobblersUseCase
 import com.flixclusive.domain.provider.util.LinkMatcher.getIndexOfPreferredQuality
-import com.flixclusive.feature.mobile.player.util.extensions.isSameEpisode
+import com.flixclusive.feature.mobile.player.util.SavedPlayback
+import com.flixclusive.feature.mobile.player.util.episodeToPlay
+import com.flixclusive.feature.mobile.player.util.extensions.awaitFullShow
+import com.flixclusive.feature.mobile.player.util.extensions.getSavedProgress
+import com.flixclusive.feature.mobile.player.util.extensions.releasedSeasons
 import com.flixclusive.feature.mobile.player.util.extensions.toEpisode
 import com.flixclusive.feature.mobile.player.util.extensions.toFallbackMedia
 import com.flixclusive.feature.mobile.player.util.extensions.toLocalSeasons
 import com.flixclusive.feature.mobile.player.util.extensions.toPlayerServer
 import com.flixclusive.feature.mobile.player.util.extensions.toPlayerServers
 import com.flixclusive.feature.mobile.player.util.extensions.toPlayerSubtitles
+import com.flixclusive.feature.mobile.player.util.providerToPlay
+import com.flixclusive.feature.mobile.player.util.serverToPlay
 import com.flixclusive.model.media.MediaMetadata
+import com.flixclusive.model.media.PartialMedia
 import com.flixclusive.model.media.Show
 import com.flixclusive.model.media.common.MediaType
 import com.flixclusive.model.media.common.tv.Episode
@@ -83,9 +93,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
@@ -104,6 +116,8 @@ import kotlin.time.Duration.Companion.seconds
 internal class PlayerScreenViewModel @Inject constructor(
     private val appDispatchers: AppDispatchers,
     private val mediaLinksRepository: MediaLinksRepository,
+    private val mediaMetadataHolder: MediaMetadataHolder,
+    private val getMediaMetadata: GetMediaMetadataUseCase,
     private val mediaDownloadRepository: MediaDownloadRepository,
     private val getCompletedDownloadFile: GetCompletedDownloadFileUseCase,
     private val getNextEpisode: GetNextEpisodeUseCase,
@@ -117,10 +131,13 @@ internal class PlayerScreenViewModel @Inject constructor(
     private val dataStoreManager: DataStoreManager,
     private val syncToScrobblers: SyncToScrobblersUseCase,
     private val playerDataSourceFactory: AppDataSourceFactory,
+    private val networkMonitor: NetworkMonitor,
     @param:ApplicationContext private val context: Context,
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val navArgs = savedStateHandle.navArgs<PlayerScreenNavArgs>()
+
+    private val savedPlayback: SavedPlayback? = savedStateHandle[SAVED_PLAYBACK_KEY]
 
     /** The [PlaybackRequest.FromProvider] request, when [navArgs] declares provider playback. */
     private val providerRequest: PlaybackRequest.FromProvider?
@@ -208,7 +225,7 @@ internal class PlayerScreenViewModel @Inject constructor(
      * provider playback, or the download's metadata once [localPlayback] resolves.
      *
      * Null only in the window before a local resolve completes; [PlayerScreen] holds on a blank
-     * frame until it arrives, the same way it already does for provider playback with no provider.
+     * frame until it arrives.
      */
     private val _media = MutableStateFlow(providerRequest?.media)
     val media = _media.asStateFlow()
@@ -227,13 +244,13 @@ internal class PlayerScreenViewModel @Inject constructor(
 
     /** The episode being played. Local playback fills this in from the [DownloadItem] once
      * [localPlayback] resolves; provider playback has it from the nav args. */
-    private val initialEpisode get() = localPlayback.value?.episode ?: providerRequest?.episode
+    private val initialEpisode get() = localPlayback.value?.episode ?: providerRequest?.episodeToPlay(savedPlayback)
 
     private val _uiState = MutableStateFlow(
         value = PlayerUiState(
-            currentProvider = providerRequest?.media?.providerId.orEmpty(),
-            currentEpisode = providerRequest?.episode,
-            currentSeason = providerRequest?.episode?.season,
+            currentProvider = providerRequest?.providerToPlay(savedPlayback).orEmpty(),
+            currentEpisode = initialEpisode,
+            currentSeason = initialEpisode?.season,
         )
     )
 
@@ -275,22 +292,27 @@ internal class PlayerScreenViewModel @Inject constructor(
                 initialValue = emptyList(),
             )
     } else {
-        MutableStateFlow((providerRequest?.media as? Show)?.seasons?.filter { it.isReleased }.orEmpty())
-            .asStateFlow()
+        _media
+            .map { it.releasedSeasons() }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = _media.value.releasedSeasons(),
+            )
     }
 
-    val seasonToDisplay = uiState
-        .mapNotNull {
-            if (!isLocalPlayback && currentMedia !is Show) return@mapNotNull null
-            it.currentSeason
-        }.distinctUntilChanged()
-        .flatMapLatest { selectedSeason ->
+    val seasonToDisplay = combine(
+        uiState.mapNotNull { it.currentSeason }.distinctUntilChanged(),
+        _media.map { it as? Show }.distinctUntilChanged(),
+    ) { selectedSeason, show -> selectedSeason to show }
+        .flatMapLatest { (selectedSeason, show) ->
             if (isLocalPlayback) {
                 return@flatMapLatest observeLocalSeasonWithProgress(selectedSeason)
             }
 
-            val metadata = currentMedia as Show
-            getSeasonWithWatchProgress(metadata, selectedSeason)
+            if (show == null) return@flatMapLatest emptyFlow()
+
+            getSeasonWithWatchProgress(show, selectedSeason)
                 .dropWhile { it is Async.Loading }
                 .map { state ->
                     when (state) {
@@ -315,7 +337,9 @@ internal class PlayerScreenViewModel @Inject constructor(
         super.onCleared()
     }
 
-    fun onServerChange(serverIndex: Int) {
+    fun isOnline(): Boolean = networkMonitor.isOnlineNow()
+
+    fun onServerChange(serverUrl: String) {
         if (isLocalPlayback || changeServerJob?.isActive == true) return
 
         changeServerJob = viewModelScope.launch {
@@ -334,19 +358,18 @@ internal class PlayerScreenViewModel @Inject constructor(
                 episodeNumber = episode?.number
             )
 
-            if (cache == null) {
+            if (cache == null || cache.streams.none { it.url == serverUrl }) {
                 _playerErrors.emit(UiText.from(R.string.error_on_server_change_fail))
                 return@launch
             }
 
-            if (serverIndex !in cache.streams.indices) return@launch
-
-            _uiState.update { it.copy(currentServer = serverIndex) }
             withContext(appDispatchers.main) {
-                player.prepare(
+                val server = player.prepare(
                     cache = cache,
                     startPositionMs = player.currentPosition,
+                    preferredServer = serverUrl,
                 )
+                savePlayback(episode, currentProvider, server)
             }
         }
     }
@@ -362,13 +385,14 @@ internal class PlayerScreenViewModel @Inject constructor(
         val currentServer = _uiState.value.currentServer
         val currentProvider = _uiState.value.currentProvider
         _uiState.update {
-            it.copy(currentProvider = providerId, currentServer = -1)
+            it.copy(currentProvider = providerId, currentServer = null)
         }
 
         changeProviderJob = viewModelScope.launch {
+            val episode = _uiState.value.currentEpisode
             val cache = loadLinks(
                 providerId = providerId,
-                episode = _uiState.value.currentEpisode,
+                episode = episode,
             )
 
             if (cache == null) {
@@ -382,10 +406,11 @@ internal class PlayerScreenViewModel @Inject constructor(
             }
 
             withContext(appDispatchers.main) {
-                player.prepare(
+                val server = player.prepare(
                     cache = cache,
                     startPositionMs = player.currentPosition,
                 )
+                savePlayback(episode, providerId, server)
             }
         }
 
@@ -433,10 +458,11 @@ internal class PlayerScreenViewModel @Inject constructor(
             }
 
             withContext(appDispatchers.main) {
-                player.prepare(
+                val server = player.prepare(
                     cache = cache,
                     startPositionMs = player.currentPosition,
                 )
+                savePlayback(episode, currentProvider, server)
             }
         }
     }
@@ -490,25 +516,23 @@ internal class PlayerScreenViewModel @Inject constructor(
                 return@launch
             }
 
+            val providerId = _uiState.value.currentProvider
             val cache = loadLinks(
-                providerId = _uiState.value.currentProvider,
+                providerId = providerId,
                 episode = episode,
             )
 
             if (cache != null) {
-                withContext(appDispatchers.main) {
+                val server = withContext(appDispatchers.main) {
                     player.prepare(
                         cache = cache,
                         startPositionMs = startPositionMs,
+                        episode = episode,
                     )
-                }
+                } ?: return@launch
 
-                _uiState.update {
-                    it.copy(
-                        currentEpisode = episode,
-                        nextEpisode = getNextEpisode(episode)
-                    )
-                }
+                _uiState.update { it.copy(nextEpisode = getNextEpisode(episode)) }
+                savePlayback(episode, providerId, server)
             }
         }
     }
@@ -530,9 +554,10 @@ internal class PlayerScreenViewModel @Inject constructor(
         val subtitles = file.toPlayerSubtitles()
 
         _servers.update { Async.Success(listOf(server)) }
-        _uiState.update { it.copy(currentServer = 0) }
+        _uiState.update { it.copy(currentServer = server.url) }
 
         withContext(appDispatchers.main) {
+            _uiState.update { it.copy(currentEpisode = episode) }
             player.prepare(
                 server = server,
                 subtitles = subtitles,
@@ -540,12 +565,18 @@ internal class PlayerScreenViewModel @Inject constructor(
             )
         }
 
-        _uiState.update {
-            it.copy(
-                currentEpisode = episode,
-                nextEpisode = getNextEpisode(episode)
-            )
-        }
+        _uiState.update { it.copy(nextEpisode = getNextEpisode(episode)) }
+        savedStateHandle[SAVED_DOWNLOAD_ITEM_ID_KEY] = item.id
+    }
+
+    private fun savePlayback(episode: Episode?, providerId: String, serverUrl: String?) {
+        if (serverUrl == null) return
+
+        savedStateHandle[SAVED_PLAYBACK_KEY] = SavedPlayback(
+            episode = episode,
+            providerId = providerId,
+            serverUrl = serverUrl,
+        )
     }
 
     fun onSeasonChange(seasonNumber: Int) {
@@ -612,13 +643,16 @@ internal class PlayerScreenViewModel @Inject constructor(
         cache: MediaLinksWithData,
         startPositionMs: Long,
         preferredServer: String? = null,
-    ) {
-        val servers = cache.streams
+        episode: Episode? = _uiState.value.currentEpisode,
+    ): String? {
+        val servers = cache.streams.filterNot { it.isThirdPartyGateway }
         val subtitles = cache.subtitles.toPlayerSubtitles()
 
         val prefs = playerPreferences.value
 
-        val currentServer = when {
+        val currentServerIndex = servers.indexOfFirst { it.url == _uiState.value.currentServer }
+
+        val serverIndex = when {
             preferredServer != null -> {
                 servers.indexOfFirst { it.url == preferredServer }
             }
@@ -627,33 +661,35 @@ internal class PlayerScreenViewModel @Inject constructor(
                 0
             }
 
-            prefs.isAutoSelectingServer && _uiState.value.currentServer !in servers.indices -> {
+            currentServerIndex == -1 -> {
                 servers.getIndexOfPreferredQuality(prefs.quality) {
                     (containsMatchIn(it.label) || containsMatchIn(it.url)) &&
-                        it.isValid &&
-                        !it.isThirdPartyGateway
+                        it.isValid
                 }
             }
 
             else -> {
-                _uiState.value.currentServer
+                currentServerIndex
             }
         }
 
-        if (currentServer !in servers.indices) {
+        val server = servers.getOrNull(serverIndex)
+        if (server == null) {
             _playerErrors.tryEmit(UiText.from(R.string.error_no_valid_servers_found))
-            return
+            return null
         }
 
-        _uiState.update { it.copy(currentServer = currentServer) }
+        _uiState.update { it.copy(currentServer = server.url, currentEpisode = episode) }
 
         prepare(
-            server = servers[currentServer].toPlayerServer(),
+            server = server.toPlayerServer(),
             subtitles = subtitles,
             startPositionMs = startPositionMs,
         )
 
         updateWatchProgress()
+
+        return server.url
     }
 
     private suspend fun getNextEpisode(episode: Episode?): Episode? {
@@ -663,8 +699,10 @@ internal class PlayerScreenViewModel @Inject constructor(
             return getNextLocalEpisode(episode)
         }
 
+        val show = currentMedia as? Show ?: return null
+
         return getNextEpisode(
-            show = currentMedia as Show,
+            show = show,
             season = episode.season,
             episode = episode.number,
         )
@@ -719,7 +757,7 @@ internal class PlayerScreenViewModel @Inject constructor(
         }
     }
 
-    private fun getDefaultWatchProgress(): WatchProgress {
+    private fun getDefaultWatchProgress(episode: Episode?): WatchProgress {
         val userId = runBlocking { userSessionDataStore.currentUserId.filterNotNull().first() }
 
         return when (currentMedia.type) {
@@ -735,8 +773,8 @@ internal class PlayerScreenViewModel @Inject constructor(
                 ownerId = userId,
                 progress = 0L,
                 status = WatchStatus.WATCHING,
-                seasonNumber = selectedEpisode.value!!.season,
-                episodeNumber = selectedEpisode.value!!.number,
+                seasonNumber = episode!!.season,
+                episodeNumber = episode.number,
             )
         }
     }
@@ -794,35 +832,16 @@ internal class PlayerScreenViewModel @Inject constructor(
             updateProgressJob?.cancel()
         }
 
+        val episode = _uiState.value.currentEpisode
+        val currentPosition = player.currentPosition
+        val duration = player.duration
+
         updateProgressJob = appDispatchers.ioScope.launch {
-            val currentPosition = withContext(appDispatchers.main) {
-                player.currentPosition
-            }
-            val duration = withContext(appDispatchers.main) {
-                player.duration
-            }
-
-            val watchProgress = watchProgressRepository
-                .get(
-                    id = currentMedia.id,
-                    type = currentMedia.type,
-                    ownerId = userSessionDataStore.currentUserId.filterNotNull().first(),
-                )?.let {
-                    val progress = it.watchData
-                    if (progress is EpisodeProgress) {
-                        val isSameEpisode = progress.isSameEpisode(
-                            otherEpisode = selectedEpisode.value?.number ?: -1,
-                            otherSeason = selectedEpisode.value?.season ?: -1,
-                            otherMediaId = currentMedia.id,
-                        )
-
-                        if (!isSameEpisode) {
-                            return@let getDefaultWatchProgress()
-                        }
-                    }
-
-                    return@let progress
-                } ?: getDefaultWatchProgress()
+            val watchProgress = watchProgressRepository.getSavedProgress(
+                media = currentMedia,
+                episode = episode,
+                ownerId = userSessionDataStore.currentUserId.filterNotNull().first(),
+            ) ?: getDefaultWatchProgress(episode)
 
             val progress = when (watchProgress) {
                 is EpisodeProgress -> watchProgress.copy(
@@ -856,7 +875,7 @@ internal class PlayerScreenViewModel @Inject constructor(
             syncToScrobblers(
                 action = if (isPlaying) ScrobbleAction.START else ScrobbleAction.STOP,
                 media = currentMedia,
-                episode = selectedEpisode.value,
+                episode = episode,
                 watchProgress = progress,
             ).collect { response ->
                 when (response) {
@@ -868,22 +887,11 @@ internal class PlayerScreenViewModel @Inject constructor(
     }
 
     private suspend fun getSavedStartPositionMs(episode: Episode? = null): Long {
-        val userId = ownerId.filterNotNull().first()
-        val watchProgress = if (episode == null) {
-            watchProgressRepository
-                .get(
-                    id = currentMedia.id,
-                    type = currentMedia.type,
-                    ownerId = userId,
-                )?.watchData
-        } else {
-            watchProgressRepository.getEpisodeProgress(
-                tvShowId = currentMedia.id,
-                seasonNumber = episode.season,
-                episodeNumber = episode.number,
-                ownerId = userId,
-            )
-        }
+        val watchProgress = watchProgressRepository.getSavedProgress(
+            media = currentMedia,
+            episode = episode,
+            ownerId = ownerId.filterNotNull().first(),
+        )
 
         if (watchProgress?.status == WatchStatus.COMPLETED) {
             return 0L
@@ -900,6 +908,10 @@ internal class PlayerScreenViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            useHeldMetadata()
+
+            launch { loadMissingShow() }
+
             launch {
                 userSessionDataStore.currentUserId
                     .filterNotNull()
@@ -922,11 +934,9 @@ internal class PlayerScreenViewModel @Inject constructor(
                                 }
 
                                 if (!foundMetadataProvider) {
-                                    val metadata = getProviderMetadata(
-                                        id = currentMedia.providerId
-                                    ) ?: return@mapLatest emptyList() // Fails player and navigate back
+                                    val metadata = getProviderMetadata(id = currentMedia.providerId)
 
-                                    return@mapLatest mappedList + listOf(metadata)
+                                    return@mapLatest mappedList + listOfNotNull(metadata)
                                 }
 
                                 mappedList
@@ -945,7 +955,7 @@ internal class PlayerScreenViewModel @Inject constructor(
                 val cache = mediaLinksRepository.getLinksByProvider(
                     ownerId = userId,
                     mediaId = currentMedia.id,
-                    providerId = currentMedia.providerId,
+                    providerId = _uiState.value.currentProvider,
                     episodeNumber = selectedEpisode.value?.number,
                     seasonNumber = selectedEpisode.value?.season
                 )
@@ -964,7 +974,7 @@ internal class PlayerScreenViewModel @Inject constructor(
                     player.prepare(
                         cache = cache,
                         startPositionMs = getSavedStartPositionMs(initialEpisode),
-                        preferredServer = providerRequest?.preferredStreamUrl
+                        preferredServer = providerRequest?.serverToPlay(savedPlayback, cache.streams)
                     )
                 }
             }
@@ -999,6 +1009,35 @@ internal class PlayerScreenViewModel @Inject constructor(
         }
     }
 
+    private suspend fun useHeldMetadata() {
+        val userId = userSessionDataStore.currentUserId.filterNotNull().first()
+
+        mediaMetadataHolder.get(ownerId = userId, media = currentMedia)?.let { _media.value = it }
+    }
+
+    private suspend fun loadMissingShow() {
+        val partial = currentMedia as? PartialMedia ?: return
+        if (!partial.isShow) return
+
+        val userId = userSessionDataStore.currentUserId.filterNotNull().first()
+        val canLoad = combine(
+            providerRepository.getProviderAsFlow(id = partial.providerId, ownerId = userId),
+            networkMonitor.isOnline,
+        ) { provider, isOnline ->
+            isOnline && provider?.plugin != null && provider.isMetadataEnabled
+        }.catch { errorLog(it) }
+
+        _media.value = awaitFullShow(media = partial, canLoad = canLoad) {
+            (getMediaMetadata(it).last() as? Async.Success)?.data
+        } ?: return
+
+        val episode = _uiState.value.currentEpisode
+        val nextEpisode = getNextEpisode(episode)
+        _uiState.update {
+            if (it.currentEpisode == episode) it.copy(nextEpisode = nextEpisode) else it
+        }
+    }
+
     /** Local playback never touches [mediaLinksRepository]'s link-cache methods,
      * [providerRepository], or [getProviderMetadata] — the file and its metadata are already
      * fully resolved in [localPlayback]. There is exactly one "server" (the file itself) and no
@@ -1030,7 +1069,7 @@ internal class PlayerScreenViewModel @Inject constructor(
         _servers.update { Async.Success(listOf(server)) }
 
         val nextEpisode = getNextEpisode(playback.episode)
-        _uiState.update { it.copy(currentServer = 0, nextEpisode = nextEpisode) }
+        _uiState.update { it.copy(currentServer = server.url, nextEpisode = nextEpisode) }
 
         withContext(appDispatchers.main) {
             player.prepare(
@@ -1045,7 +1084,8 @@ internal class PlayerScreenViewModel @Inject constructor(
 
     private suspend fun resolveLocalPlayback(request: PlaybackRequest.FromDownload): LocalPlayback? =
         withContext(appDispatchers.io) {
-            val item = mediaDownloadRepository.getItem(request.downloadItemId) ?: return@withContext null
+            val itemId = savedStateHandle[SAVED_DOWNLOAD_ITEM_ID_KEY] ?: request.downloadItemId
+            val item = mediaDownloadRepository.getItem(itemId) ?: return@withContext null
             LocalPlayback(
                 item = item,
                 file = getCompletedDownloadFile(item),
@@ -1053,6 +1093,11 @@ internal class PlayerScreenViewModel @Inject constructor(
                 episode = item.toEpisode(),
             )
         }
+
+    private companion object {
+        const val SAVED_PLAYBACK_KEY = "saved_playback"
+        const val SAVED_DOWNLOAD_ITEM_ID_KEY = "saved_download_item_id"
+    }
 }
 
 @Immutable
@@ -1060,7 +1105,7 @@ internal data class PlayerUiState(
     val currentProvider: String = "",
     val currentSeason: Int? = null,
     val currentEpisode: Episode? = null,
-    val currentServer: Int = -1,
+    val currentServer: String? = null,
     val nextEpisode: Episode? = null,
     val loadLinksState: LoadLinksState = LoadLinksState.Idle,
 )

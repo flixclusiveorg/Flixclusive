@@ -3,10 +3,7 @@ package com.flixclusive.domain.provider.usecase.manage.impl
 import android.content.Context
 import com.flixclusive.core.common.provider.ProviderFile
 import com.flixclusive.core.database.entity.provider.InstalledProvider
-import com.flixclusive.core.datastore.DataStoreManager
 import com.flixclusive.core.datastore.UserSessionDataStore
-import com.flixclusive.core.datastore.model.user.ProviderPreferences
-import com.flixclusive.core.datastore.model.user.UserPreferences
 import com.flixclusive.core.testing.database.DatabaseTestDefaults
 import com.flixclusive.core.testing.dispatcher.DispatcherTestDefaults
 import com.flixclusive.core.util.log.LogRule
@@ -82,16 +79,10 @@ class UnreadableDebugProviderTest {
             val loadProvider = mockk<LoadProviderUseCase> {
                 every { this@mockk.invoke(other) } returns flowOf(loaded)
             }
-            val dataStoreManager = mockk<DataStoreManager> {
-                every {
-                    getUserPrefsAsFlow(UserPreferences.PROVIDER_PREFS_KEY, ProviderPreferences::class)
-                } returns flowOf(ProviderPreferences())
-            }
             coEvery { providerRepository.getProviders(OWNER_ID) } returns
                 listOf(ProviderResponseWrapper(provider = other, plugin = null, metadata = null))
 
             val initializeProviders = InitializeProvidersUseCaseImpl(
-                dataStoreManager = dataStoreManager,
                 userSessionDataStore = userSessionDataStore,
                 loadProviderUseCase = loadProvider,
                 providerRepository = providerRepository,

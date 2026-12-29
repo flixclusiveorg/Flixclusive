@@ -81,7 +81,6 @@ internal fun SearchScreen(
         onChangeView = viewModel::onChangeView,
         onChangeProvider = viewModel::onChangeProvider,
         onUpdateFilters = viewModel::onUpdateFilters,
-        onToggleProvider = viewModel::onToggleProvider,
         onConsumeSearchApiErrors = viewModel::onConsumeSearchApiErrors,
         deleteSearchHistoryItem = viewModel::deleteSearchHistoryItem,
         paginateItems = viewModel::paginate,
@@ -105,7 +104,6 @@ private fun SearchScreenContent(
     onChangeView: (SearchViewType) -> Unit,
     onChangeProvider: (String) -> Unit,
     onUpdateFilters: (FilterList) -> Unit,
-    onToggleProvider: (SearchProvider) -> Unit,
     onConsumeSearchApiErrors: () -> Unit,
     deleteSearchHistoryItem: (SearchHistory) -> Unit,
     paginateItems: () -> Unit,
@@ -226,7 +224,6 @@ private fun SearchScreenContent(
                         providers = providers(),
                         selectedProviderId = uiState().selectedProviderId,
                         onChangeProvider = onChangeProvider,
-                        onToggleProvider = onToggleProvider,
                         scaffoldPadding = innerPadding,
                     )
                 }
@@ -277,7 +274,6 @@ private fun SearchScreenBasePreview() {
                         id = "$it",
                         name = "Provider $it",
                     ),
-                    isSearchEnabled = it % 2 == 0,
                 )
             }
         )
@@ -325,7 +321,6 @@ private fun SearchScreenBasePreview() {
                 onChangeView = {},
                 onChangeProvider = {},
                 onUpdateFilters = {},
-                onToggleProvider = {},
                 onConsumeSearchApiErrors = {},
                 deleteSearchHistoryItem = {},
                 paginateItems = {},

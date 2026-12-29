@@ -2,6 +2,7 @@ package com.flixclusive.feature.mobile.settings.screen.providers
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -13,6 +14,7 @@ import com.flixclusive.data.provider.repository.ProviderResponseWrapper
 import com.flixclusive.feature.mobile.settings.TweakGroup
 import com.flixclusive.feature.mobile.settings.TweakScaffold
 import com.flixclusive.feature.mobile.settings.TweakUI
+import com.flixclusive.feature.mobile.settings.screen.player.getAvailableLinksTimeouts
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.ExternalModuleGraph
 import kotlinx.collections.immutable.persistentListOf
@@ -21,6 +23,8 @@ import com.flixclusive.core.strings.R as LocaleR
 
 interface NavigatorProvidersTweakScreen : NavigateBack {
     fun navigateToProviderManagerScreen()
+
+    fun navigateToCrossMatchOrderScreen()
 
     fun navigateToRepositoryManagerScreen()
 }
@@ -59,10 +63,7 @@ internal fun ProvidersTweakScreen(
                 TweakUI.Divider(),
                 getGeneralTweaks(
                     providerPreferences = { providerPreferences },
-                    onUpdatePreferences = viewModel::updateUserPrefs,
-                ),
-                getTestingTweaks(
-                    providerPreferences = { providerPreferences },
+                    onOpenCrossMatchOrder = navigator::navigateToCrossMatchOrderScreen,
                     onUpdatePreferences = viewModel::updateUserPrefs,
                 ),
                 getDataTweaks(
@@ -79,13 +80,29 @@ internal fun ProvidersTweakScreen(
 @Composable
 private fun getGeneralTweaks(
     providerPreferences: () -> ProviderPreferences,
+    onOpenCrossMatchOrder: () -> Unit,
     onUpdatePreferences: (suspend (oldValue: ProviderPreferences) -> ProviderPreferences) -> Unit,
 ): TweakGroup {
+    val context = LocalContext.current
     val resources = LocalResources.current
 
     return TweakGroup(
         title = stringResource(LocaleR.string.general),
         tweaks = persistentListOf(
+            TweakUI.ClickableTweak(
+                title = stringResource(LocaleR.string.cross_match_order),
+                description = { resources.getString(LocaleR.string.cross_match_order_settings_description) },
+                onClick = onOpenCrossMatchOrder,
+            ),
+            TweakUI.ListTweak(
+                title = stringResource(LocaleR.string.links_timeout),
+                description = { resources.getString(LocaleR.string.links_timeout_settings_description) },
+                value = { providerPreferences().linksTimeoutSeconds.coerceAtLeast(0) },
+                options = getAvailableLinksTimeouts(context),
+                onTweaked = { seconds ->
+                    onUpdatePreferences { it.copy(linksTimeoutSeconds = seconds) }
+                },
+            ),
             TweakUI.SwitchTweak(
                 value = { providerPreferences().isAutoUpdateEnabled },
                 title = stringResource(LocaleR.string.auto_update_providers),
@@ -104,31 +121,6 @@ private fun getGeneralTweaks(
                 onTweaked = {
                     onUpdatePreferences { oldValue ->
                         oldValue.copy(shouldWarnBeforeInstall = it)
-                    }
-                },
-            ),
-        ),
-    )
-}
-
-@Composable
-private fun getTestingTweaks(
-    providerPreferences: () -> ProviderPreferences,
-    onUpdatePreferences: (suspend (oldValue: ProviderPreferences) -> ProviderPreferences) -> Unit,
-): TweakGroup {
-    val resources = LocalResources.current
-    return TweakGroup(
-        title = stringResource(LocaleR.string.test),
-        tweaks = persistentListOf(
-            TweakUI.SwitchTweak(
-                value = { providerPreferences().shouldAddDebugPrefix },
-                title = stringResource(LocaleR.string.add_debug_prefix),
-                description = {
-                    resources.getString(LocaleR.string.add_debug_prefix_settings_description)
-                },
-                onTweaked = {
-                    onUpdatePreferences { oldValue ->
-                        oldValue.copy(shouldAddDebugPrefix = it)
                     }
                 },
             ),

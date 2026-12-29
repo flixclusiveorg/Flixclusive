@@ -18,6 +18,7 @@ import com.flixclusive.core.datastore.model.user.PlayerPreferences
 import com.flixclusive.core.datastore.model.user.UserPreferences
 import com.flixclusive.core.util.log.warnLog
 import com.flixclusive.data.database.repository.WatchProgressRepository
+import com.flixclusive.data.provider.MediaMetadataHolder
 import com.flixclusive.data.provider.repository.MediaLinksRepository
 import com.flixclusive.data.downloads.repository.MediaDownloadRepository
 import com.flixclusive.data.provider.repository.ProviderRepository
@@ -62,6 +63,7 @@ internal class MediaLinksBottomSheetViewModel @Inject constructor(
     private val getCompletedDownloadFile: GetCompletedDownloadFileUseCase,
     private val mediaDownloadRepository: MediaDownloadRepository,
     private val mediaLinksRepository: MediaLinksRepository,
+    private val mediaMetadataHolder: MediaMetadataHolder,
     private val userSessionDataStore: UserSessionDataStore,
     private val watchProgressRepository: WatchProgressRepository,
     private val providerRepository: ProviderRepository,
@@ -272,6 +274,11 @@ internal class MediaLinksBottomSheetViewModel @Inject constructor(
                             }
                         }
                     }
+            } else {
+                mediaMetadataHolder.put(
+                    ownerId = userSessionDataStore.currentUserId.filterNotNull().first(),
+                    media = metadata,
+                )
             }
 
             if (metadata is PartialMedia) {

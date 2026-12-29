@@ -39,7 +39,6 @@ import com.flixclusive.core.common.locale.UiText
 import com.flixclusive.core.datastore.model.user.PlayerPreferences
 import com.flixclusive.core.datastore.model.user.SubtitlesPreferences
 import com.flixclusive.core.presentation.player.extensions.isLiveError
-import com.flixclusive.core.presentation.player.extensions.isNetworkException
 import com.flixclusive.core.presentation.player.extensions.setStyle
 import com.flixclusive.core.presentation.player.extensions.switchTrack
 import com.flixclusive.core.presentation.player.model.CueWithTiming
@@ -334,7 +333,7 @@ class AppPlayer(
         override fun onPlayerError(error: PlaybackException) {
             errorLog(error.stackTraceToString())
 
-            if (isPrepareNeeded(error)) {
+            if (error.isLiveError()) {
                 _errors.tryEmit(UiText.from(R.string.network_failure_message))
                 seekToDefaultPosition()
                 prepare()
@@ -355,11 +354,6 @@ class AppPlayer(
 
     companion object {
         val playbackSpeedRange = 0.1f..5.0f
-
-        fun Player.isPrepareNeeded(error: PlaybackException): Boolean {
-            // Check for network-related errors or live stream errors that may require repreparing the player
-            return (error.isNetworkException() && duration != C.TIME_UNSET) || error.isLiveError()
-        }
     }
 
     // MARK: Don't scroll down anymore pls

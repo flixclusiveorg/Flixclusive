@@ -24,7 +24,6 @@ import com.flixclusive.core.common.domain.Async
 import com.flixclusive.core.common.provider.LoadLinksState
 import com.flixclusive.core.datastore.model.user.PlayerPreferences
 import com.flixclusive.core.datastore.model.user.SubtitlesPreferences
-import com.flixclusive.core.navigation.navargs.PlaybackRequest
 import com.flixclusive.core.navigation.navigator.NavigateBack
 import com.flixclusive.core.presentation.common.extensions.getActivity
 import com.flixclusive.core.presentation.common.extensions.showToast
@@ -47,9 +46,7 @@ import com.flixclusive.model.provider.ProviderMetadata
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.ExternalModuleGraph
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.mapLatest
@@ -62,7 +59,6 @@ import kotlinx.coroutines.flow.merge
 @Composable
 internal fun PlayerScreen(
     navigator: NavigateBack,
-    args: PlayerScreenNavArgs,
     viewModel: PlayerScreenViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -117,36 +113,6 @@ internal fun PlayerScreen(
             }
     }
 
-    // Local playback (a downloaded file) has no providers at all — that's the mode, not a
-    // failure — so this "no providers, go back" guard only applies to provider playback.
-    if (args.request is PlaybackRequest.FromProvider) {
-        LaunchedEffect(viewModel) {
-            val providersFlow = viewModel.providers
-                .filterIsInstance<Async.Success<List<ProviderMetadata>>>()
-                .mapLatest { it.data }
-                .distinctUntilChanged()
-
-            val currentProviderFlow = viewModel.uiState
-                .mapLatest { it.currentProvider }
-                .distinctUntilChanged()
-
-            combine(
-                providersFlow,
-                currentProviderFlow
-            ) { providers, currentProviderId ->
-                providers to currentProviderId
-            }.collectLatest { (providers, currentProviderId) ->
-                val currentProvider = providers.fastFirstOrNull { it.id == currentProviderId }
-                if (providers.isNotEmpty() || currentProvider != null) {
-                    cancel()
-                    return@collectLatest
-                }
-
-                showErrorAndGoBack(resources.getString(R.string.error_no_providers))
-            }
-        }
-    }
-
     LaunchedEffect(viewModel) {
         merge(
             viewModel.player.errors,
@@ -160,7 +126,7 @@ internal fun PlayerScreen(
 
     // Local playback resolves its media off the main thread, so hold the same blank frame the
     // splash screen hands over on until it arrives.
-    if (currentProvider == null && args.request is PlaybackRequest.FromProvider || media == null) {
+    if (media == null) {
         BackHandler {
             navigator.navigateBack()
 
@@ -190,6 +156,7 @@ internal fun PlayerScreen(
         currentSeason = { currentSeason },
         seasons = { availableSeasons },
         currentServer = { uiState.currentServer },
+        isOnline = viewModel::isOnline,
         loadLinksState = { uiState.loadLinksState },
         canSkipLoading = { canSkipLoading },
         onEpisodeChange = viewModel::onEpisodeChange,
@@ -222,14 +189,15 @@ internal fun PlayerScreenContent(
     servers: () -> List<PlayerServer>,
     currentSeason: () -> SeasonWithProgress?,
     seasons: () -> List<Season>,
-    currentServer: () -> Int,
+    currentServer: () -> String?,
+    isOnline: () -> Boolean,
     currentProvider: () -> ProviderMetadata?,
     providers: () -> List<ProviderMetadata>,
     loadLinksState: () -> LoadLinksState,
     canSkipLoading: () -> Boolean,
     snackbarState: PlayerSnackbarState,
     onBack: () -> Unit,
-    onServerChange: (Int) -> Unit,
+    onServerChange: (String) -> Unit,
     onServerFail: (String) -> Unit,
     onProviderChange: (ProviderMetadata) -> Unit,
     onSkipProviderLoading: () -> Unit,
@@ -271,6 +239,7 @@ internal fun PlayerScreenContent(
             currentResizeMode = resizeMode,
             servers = servers,
             currentServer = currentServer,
+            isOnline = isOnline,
             onEpisodeChange = currentEpisode?.let { onEpisodeChange },
             onSeasonChange = currentEpisode?.let { onSeasonChange },
             onNext = onNext,
