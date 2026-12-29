@@ -44,11 +44,11 @@ internal fun getGradientColors() =
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun LoadingTag() {
+fun LoadingTag(modifier: Modifier = Modifier) {
     val gradientColors = getGradientColors()
 
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
     ) {

@@ -25,7 +25,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flixclusive.core.common.domain.Async
-import com.flixclusive.core.navigation.deeplink.provider.ProviderDeepLinkConfig
 import com.flixclusive.core.navigation.navigator.NavigateBack
 import com.flixclusive.core.presentation.common.extensions.showToast
 import com.flixclusive.core.presentation.common.util.DummyDataForPreview
@@ -36,15 +35,9 @@ import com.flixclusive.feature.mobile.provider.settings.components.ConditionalCo
 import com.flixclusive.provider.ProviderPlugin
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.ExternalModuleGraph
-import com.ramcosta.composedestinations.annotation.parameters.DeepLink
 
 @Destination<ExternalModuleGraph>(
     navArgs = ProviderSettingsScreenNavArgs::class,
-    deepLinks = [
-        DeepLink(
-            uriPattern = ProviderDeepLinkConfig.OPEN_SETTINGS_DEEP_LINK
-        )
-    ]
 )
 @Composable
 internal fun ProviderSettingsScreen(

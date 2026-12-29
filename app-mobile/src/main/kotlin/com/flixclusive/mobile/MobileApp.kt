@@ -1,6 +1,8 @@
 package com.flixclusive.mobile
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
@@ -22,26 +24,37 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.plusAssign
 import com.flixclusive.core.common.locale.UiText
 import com.flixclusive.core.navigation.navigator.NavigatorExitApp
 import com.flixclusive.core.presentation.common.extensions.showToast
+import com.flixclusive.core.presentation.common.util.ViewModelUtil.activityHiltViewModel
 import com.flixclusive.core.presentation.mobile.components.NetworkMonitorSnackbarVisuals
 import com.flixclusive.core.presentation.mobile.components.NetworkMonitorSnackbarVisuals.Companion.NetworkMonitorSnackbarHost
 import com.flixclusive.core.presentation.mobile.components.provider.ProviderCrashBottomSheet
+import com.flixclusive.core.presentation.mobile.extensions.toggleSystemBars
 import com.flixclusive.core.presentation.mobile.util.LocalGlobalScaffoldPadding
 import com.flixclusive.core.presentation.mobile.util.PipModeUtil.rememberIsInPipMode
+import com.flixclusive.feature.splashScreen.component.LoadingTag
 import com.flixclusive.mobile.component.BottomBar
 import com.flixclusive.mobile.component.WebViewDriverDialog
+import com.flixclusive.mobile.deeplink.DeepLinkAction
+import com.flixclusive.mobile.deeplink.DeepLinkDialogs
+import com.flixclusive.mobile.deeplink.DeepLinkNavigator
+import com.flixclusive.mobile.deeplink.DeepLinkState
+import com.flixclusive.mobile.deeplink.canOpenDeepLink
 import com.flixclusive.navigation.AppNavHost
 import com.flixclusive.navigation.extensions.bottomBarNavigate
 import com.flixclusive.navigation.extensions.currentScreenAsState
@@ -68,10 +81,31 @@ import kotlinx.coroutines.FlowPreview
 import kotlin.system.exitProcess
 import com.flixclusive.core.strings.R as LocaleR
 
+@Composable
+internal fun MobileActivity.MobileApp(viewModel: MobileAppViewModel) {
+    val gate by viewModel.gate.collectAsStateWithLifecycle()
+
+    val stackStateHolder = rememberSaveableStateHolder()
+
+    if (gate == StartupGate.HOLD) {
+        LoadingTag()
+    } else {
+        val stackGeneration = viewModel.stackGeneration
+
+        LaunchedEffect(stackGeneration) {
+            repeat(stackGeneration) { stackStateHolder.removeState(it) }
+        }
+
+        stackStateHolder.SaveableStateProvider(stackGeneration) {
+            MobileAppContent()
+        }
+    }
+}
+
 @SuppressLint("DiscouragedApi", "UnusedMaterial3ScaffoldPaddingParameter")
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
-internal fun MobileActivity.MobileApp(viewModel: MobileAppViewModel) {
+private fun MobileActivity.MobileAppContent(viewModel: MobileAppViewModel = activityHiltViewModel()) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -104,13 +138,42 @@ internal fun MobileActivity.MobileApp(viewModel: MobileAppViewModel) {
         useBottomBar = shouldHideBottomBar(route = currentSelectedScreen)
     }
 
-    LaunchedEffect(uiState.isLoadingProviders) {
-        if (uiState.isLoadingProviders && currentSelectedScreen != SplashScreenDestination) {
-            destinationsNavigator.navigate(SplashScreenDestination) {
-                popUpTo(AppGraph) {
-                    inclusive = true
-                }
-            }
+    val startupState by viewModel.startupState.collectAsStateWithLifecycle()
+    val deepLinkState by viewModel.deepLinkState.collectAsStateWithLifecycle()
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
+    val canOpenDeepLinks = lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+        canOpenDeepLink(startupState, currentSelectedScreen)
+
+    val deepLinkNavigator = remember(navController, destinationsNavigator) {
+        DeepLinkNavigator(
+            navController = navController,
+            navigator = destinationsNavigator,
+            onLeavePlayer = {
+                toggleSystemBars(isVisible = true)
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            },
+            onSearch = viewModel::onRequestSearch,
+            onDeliverUri = { intent = Intent(Intent.ACTION_VIEW, it.toUri()) },
+        )
+    }
+
+    LaunchedEffect(canOpenDeepLinks) {
+        viewModel.onDeepLinkAvailabilityChange(canOpenDeepLinks)
+    }
+
+    LaunchedEffect(currentSelectedScreen) {
+        if (currentSelectedScreen != ProviderSettingsScreenDestination) {
+            intent.data = null
+        }
+    }
+
+    LaunchedEffect(deepLinkState, canOpenDeepLinks) {
+        val resolved = deepLinkState as? DeepLinkState.Resolved ?: return@LaunchedEffect
+        if (!canOpenDeepLinks || !viewModel.onFinishDeepLink(resolved.link)) return@LaunchedEffect
+
+        when (val action = resolved.action) {
+            is DeepLinkAction.Fail -> context.showToast(action.message.asString(context))
+            else -> deepLinkNavigator.open(action, resolved.link)
         }
     }
 
@@ -188,6 +251,11 @@ internal fun MobileActivity.MobileApp(viewModel: MobileAppViewModel) {
             }
         }
     }
+
+    DeepLinkDialogs(
+        state = deepLinkState,
+        onDismiss = { viewModel.onFinishDeepLink(it) },
+    )
 
     if (webViewDriver != null) {
         WebViewDriverDialog(

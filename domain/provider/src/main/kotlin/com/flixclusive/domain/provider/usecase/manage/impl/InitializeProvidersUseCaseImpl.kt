@@ -17,6 +17,7 @@ import com.flixclusive.domain.provider.usecase.manage.LoadProviderUseCase
 import com.flixclusive.domain.provider.util.extensions.toInstalledRepository
 import com.flixclusive.model.provider.ProviderMetadata
 import com.flixclusive.model.provider.Repository.Companion.toValidRepositoryLink
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,10 +25,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onCompletion
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -53,19 +51,24 @@ internal class InitializeProvidersUseCaseImpl @Inject constructor(
     private val _isInitializing = MutableStateFlow(false)
     override val isInitializing: StateFlow<Boolean> = _isInitializing.asStateFlow()
 
+    private val _initializedUserId = MutableStateFlow<String?>(null)
+    override val initializedUserId: StateFlow<String?> = _initializedUserId.asStateFlow()
+
     override fun invoke(skipLoading: Boolean) = channelFlow {
-        if (mutex.isLocked) {
-            warnLog("Provider initialization is already in progress. Skipping initialization...")
-            return@channelFlow
-        }
-
         withContext(appDispatchers.io) {
-            mutex.withLock {
-                _isInitializing.update { true }
+            val hasWaited = !mutex.tryLock()
+            if (hasWaited) mutex.lock()
 
+            try {
+                val userId = userSessionDataStore.currentUserId.filterNotNull().first()
+                if (hasWaited && _initializedUserId.value == userId) return@withContext
+
+                _initializedUserId.value = null
+                _isLoading.value = !skipLoading
+                _isInitializing.value = true
+
+                var isCancelled = false
                 try {
-                    val userId = userSessionDataStore.currentUserId.filterNotNull().first()
-
                     initializeDebugProviders(userId)
                     val providers = providerRepository.getProviders(userId)
 
@@ -73,15 +76,18 @@ internal class InitializeProvidersUseCaseImpl @Inject constructor(
                         loadProviderUseCase(installedProvider = providerWrapper.provider)
                             .collect(::send)
                     }
-
-                    _isLoading.update { false }
+                } catch (e: CancellationException) {
+                    isCancelled = true
+                    throw e
                 } finally {
-                    _isInitializing.update { false }
+                    if (!isCancelled) _initializedUserId.value = userId
+                    _isLoading.value = false
+                    _isInitializing.value = false
                 }
+            } finally {
+                mutex.unlock()
             }
         }
-    }.onStart {
-        _isLoading.update { !skipLoading }
     }.onCompletion {
         if (it != null) {
             errorLog("Failed to initialize providers")

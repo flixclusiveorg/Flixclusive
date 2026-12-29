@@ -21,6 +21,7 @@ import com.flixclusive.core.datastore.DataStoreManager
 import com.flixclusive.core.datastore.UserSessionDataStore
 import com.flixclusive.core.datastore.model.user.UiPreferences
 import com.flixclusive.core.datastore.model.user.UserPreferences
+import com.flixclusive.core.navigation.deeplink.SearchRequests
 import com.flixclusive.core.util.log.errorLog
 import com.flixclusive.data.database.repository.SearchHistoryRepository
 import com.flixclusive.data.provider.repository.ProviderRepository
@@ -39,16 +40,20 @@ import com.flixclusive.provider.filter.FilterList
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -63,17 +68,20 @@ internal class SearchViewModel @Inject constructor(
     private val userSessionDataStore: UserSessionDataStore,
     private val appDispatchers: AppDispatchers,
     private val providerRepository: ProviderRepository,
+    private val searchRequests: SearchRequests,
     dataStoreManager: DataStoreManager,
 ) : ViewModel() {
     private var searchingJob: Job? = null
     private var paginatingJob: Job? = null
 
     private val searchApis = LinkedHashMap<String, SearchProviderApi>()
+    private val searchApisOwnerId = MutableStateFlow<String?>(null)
 
     val providers = userSessionDataStore.currentUserId
         .filterNotNull()
-        .flatMapLatest(providerRepository::getProvidersAsFlow)
-        .mapLatest { list ->
+        .flatMapLatest { userId ->
+            providerRepository.getProvidersAsFlow(userId).map { userId to it }
+        }.mapLatest { (userId, list) ->
             searchApis.clear()
 
             val searchableProviders = list
@@ -102,8 +110,11 @@ internal class SearchViewModel @Inject constructor(
                     }
                 }
 
+            searchApisOwnerId.value = userId
+
             Async.Success(searchableProviders) as Async<List<SearchProvider>>
         }.onStart { emit(Async.Loading) }
+        .onCompletion { searchApisOwnerId.value = null }
         .catch { emit(Async.Failure(it)) }
         .stateIn(
             scope = viewModelScope,
@@ -141,6 +152,35 @@ internal class SearchViewModel @Inject constructor(
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery = _searchQuery.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            searchRequests.query
+                .filterNotNull()
+                .collectLatest(::searchRequestedQuery)
+        }
+    }
+
+    private suspend fun searchRequestedQuery(query: String) {
+        val userId = userSessionDataStore.currentUserId.filterNotNull().first()
+        searchApisOwnerId.first { it == userId }
+
+        searchingJob?.cancel()
+        paginatingJob?.cancel()
+        onQueryChange(query)
+
+        val providerId = getSearchProviderId(_uiState.value.selectedProviderId, searchApis.keys)
+        if (providerId != null) {
+            if (providerId != _uiState.value.selectedProviderId) {
+                filters = searchApis.getValue(providerId).filters
+                _uiState.update { it.copy(selectedProviderId = providerId) }
+            }
+
+            onSearch()
+        }
+
+        searchRequests.consume()
+    }
 
     fun onSearch() {
         if (searchingJob?.isActive == true || paginatingJob?.isActive == true) return
@@ -296,11 +336,15 @@ internal class SearchViewModel @Inject constructor(
 
             Async.Success(result)
         } catch (e: Throwable) {
+            currentCoroutineContext().ensureActive()
             errorLog(e)
             Async.Failure(e)
         }
     }
 }
+
+internal fun getSearchProviderId(selectedId: String?, availableIds: Set<String>): String? =
+    selectedId?.takeIf { it in availableIds } ?: availableIds.firstOrNull()
 
 @Immutable
 data class SearchUiState(

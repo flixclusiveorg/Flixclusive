@@ -11,6 +11,8 @@ interface InitializeProvidersUseCase {
 
     val isInitializing: StateFlow<Boolean>
 
+    val initializedUserId: StateFlow<String?>
+
     /**
      * Initializes and loads all downloaded providers from local storage.
      *

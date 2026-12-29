@@ -5,7 +5,6 @@ import com.ramcosta.composedestinations.annotation.ExternalDestination
 import com.ramcosta.composedestinations.annotation.NavGraph
 import com.ramcosta.composedestinations.generated.providermanage.destinations.CrossMatchOrderScreenDestination
 import com.ramcosta.composedestinations.generated.providermanage.destinations.ProviderManagerScreenDestination
-import com.ramcosta.composedestinations.generated.providersettings.destinations.ProviderSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.repositorymanage.destinations.RepositoryManagerScreenDestination
 import com.ramcosta.composedestinations.generated.settings.destinations.AppearanceTweakScreenDestination
 import com.ramcosta.composedestinations.generated.settings.destinations.DataTweakScreenDestination
@@ -25,7 +24,6 @@ internal annotation class SettingsNavGraph {
     @ExternalDestination<SettingsScreenDestination>(start = true)
     @ExternalDestination<ProviderManagerScreenDestination>
     @ExternalDestination<CrossMatchOrderScreenDestination>
-    @ExternalDestination<ProviderSettingsScreenDestination>
     @ExternalDestination<RepositoryManagerScreenDestination>
     @ExternalDestination<AppearanceTweakScreenDestination>
     @ExternalDestination<PlayerTweakScreenDestination>

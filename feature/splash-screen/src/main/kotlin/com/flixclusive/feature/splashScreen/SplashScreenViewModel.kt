@@ -5,12 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flixclusive.core.common.exception.ExceptionWithUiText
 import com.flixclusive.core.datastore.DataStoreManager
-import com.flixclusive.core.datastore.UserSessionDataStore
 import com.flixclusive.core.datastore.model.system.SystemPreferences
 import com.flixclusive.data.app.updates.model.AppUpdateInfo
 import com.flixclusive.data.app.updates.repository.AppUpdatesRepository
 import com.flixclusive.data.database.repository.UserRepository
-import com.flixclusive.domain.provider.usecase.manage.InitializeProvidersUseCase
+import com.flixclusive.domain.provider.usecase.startup.ObserveStartupStateUseCase
+import com.flixclusive.domain.provider.usecase.startup.StartupState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,10 +46,9 @@ internal sealed interface SplashNavigationEvent {
 @HiltViewModel
 internal class SplashScreenViewModel @Inject constructor(
     dataStoreManager: DataStoreManager,
-    private val userSessionDataStore: UserSessionDataStore,
     private val userRepository: UserRepository,
     private val appUpdatesRepository: AppUpdatesRepository,
-    private val initializeProviders: InitializeProvidersUseCase,
+    private val observeStartupState: ObserveStartupStateUseCase,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(SplashScreenUiState())
     val uiState = _uiState.asStateFlow()
@@ -98,16 +97,14 @@ internal class SplashScreenViewModel @Inject constructor(
             val snapshot = combine(
                 systemPreferences.filterNotNull(),
                 uiState,
-                userSessionDataStore.currentUserId,
+                observeStartupState(),
                 userRepository.observeUsers().map { it.isEmpty() }.distinctUntilChanged(),
-                initializeProviders.isLoading,
-            ) { preferences, state, currentUserId, hasNoUsers, isLoadingProviders ->
+            ) { preferences, state, startupState, hasNoUsers ->
                 NavigationSnapshot(
                     preferences = preferences,
                     uiState = state,
-                    currentUserId = currentUserId,
+                    startupState = startupState,
                     noUsersFound = hasNoUsers,
-                    isLoadingProviders = isLoadingProviders,
                 )
             }.first { state -> shouldNavigate(state) }
 
@@ -122,7 +119,16 @@ internal class SplashScreenViewModel @Inject constructor(
             snapshot.uiState.appUpdateError != null &&
                 snapshot.preferences.isUsingAutoUpdateAppFeature
 
-        return !hasAppUpdateErrors && !snapshot.isLoadingProviders
+        val hasStartupSettled = when (snapshot.startupState) {
+            StartupState.RestoringSession,
+            is StartupState.LoadingProviders -> false
+
+            StartupState.NeedsOnboarding,
+            StartupState.NeedsProfile,
+            is StartupState.Ready -> true
+        }
+
+        return !hasAppUpdateErrors && hasStartupSettled
     }
 
     private fun buildNavigationEvent(snapshot: NavigationSnapshot): SplashNavigationEvent {
@@ -130,8 +136,8 @@ internal class SplashScreenViewModel @Inject constructor(
         val updateInfo = snapshot.uiState.newAppUpdateInfo
 
         return when {
-            snapshot.preferences.isFirstTimeUserLaunch -> SplashNavigationEvent.Onboarding
-            snapshot.currentUserId == null -> SplashNavigationEvent.ChooseProfile
+            snapshot.startupState == StartupState.NeedsOnboarding -> SplashNavigationEvent.Onboarding
+            snapshot.startupState == StartupState.NeedsProfile -> SplashNavigationEvent.ChooseProfile
             snapshot.noUsersFound -> SplashNavigationEvent.AddProfile
             updateInfo != null && hasAutoUpdate -> SplashNavigationEvent.AppUpdate(updateInfo)
             else -> SplashNavigationEvent.Home
@@ -150,9 +156,8 @@ internal class SplashScreenViewModel @Inject constructor(
 private data class NavigationSnapshot(
     val preferences: SystemPreferences,
     val uiState: SplashScreenUiState,
-    val currentUserId: String?,
+    val startupState: StartupState,
     val noUsersFound: Boolean,
-    val isLoadingProviders: Boolean,
 )
 
 private const val MIN_SPLASH_DURATION_MS = 3_000L

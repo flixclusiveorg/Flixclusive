@@ -10,6 +10,7 @@ import com.flixclusive.feature.mobile.media.navigator.NavigatorMediaScreen
 import com.flixclusive.feature.mobile.seeAll.NavigatorSeeAllScreen
 import com.flixclusive.feature.mobile.seeAll.SeeAllScreen
 import com.flixclusive.feature.mobile.seeAll.SeeAllScreenNavArgs
+import com.flixclusive.model.media.MediaMetadata
 import com.flixclusive.navigation.AppDefaultTransition
 import com.flixclusive.navigation.InternalDestination
 import com.ramcosta.composedestinations.annotation.ExternalDestination
@@ -25,6 +26,7 @@ import com.ramcosta.composedestinations.generated.player.destinations.PlayerScre
 import com.ramcosta.composedestinations.generated.player.destinations.PlayerSplashScreenDestination
 import com.ramcosta.composedestinations.generated.provideradd.destinations.AddProviderScreenDestination
 import com.ramcosta.composedestinations.generated.providerdetails.destinations.ProviderDetailsBottomSheetDestination
+import com.ramcosta.composedestinations.generated.providersettings.destinations.ProviderSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.splashscreen.destinations.SplashScreenDestination
 import com.ramcosta.composedestinations.generated.useradd.destinations.AddUserScreenDestination
 import com.ramcosta.composedestinations.generated.useredit.UsereditModuleDestinations
@@ -43,19 +45,26 @@ internal annotation class AppNavGraph {
     @ExternalDestination<MediaLinksBottomSheetDestination>
     @ExternalDestination<PlayerSplashScreenDestination>
     @ExternalDestination<ProviderDetailsBottomSheetDestination>
+    @ExternalDestination<ProviderSettingsScreenDestination>
     @ExternalDestination<MarkdownScreenDestination>
     @ExternalModuleDestinations<UsereditModuleDestinations>
     companion object Includes
 }
 
-@InternalDestination<HomeNavGraph>(navArgs = MediaScreenNavArgs::class)
-@InternalDestination<LibraryNavGraph>(navArgs = MediaScreenNavArgs::class)
-@InternalDestination<SearchNavGraph>(navArgs = MediaScreenNavArgs::class)
-@InternalDestination<SettingsNavGraph>(navArgs = MediaScreenNavArgs::class)
+internal class CommonMediaScreenNavArgs(
+    media: MediaMetadata,
+    isTogglingLibrary: Boolean,
+    initialSeason: Int? = null,
+) : MediaScreenNavArgs(media, isTogglingLibrary, initialSeason)
+
+@InternalDestination<HomeNavGraph>(navArgs = CommonMediaScreenNavArgs::class)
+@InternalDestination<LibraryNavGraph>(navArgs = CommonMediaScreenNavArgs::class)
+@InternalDestination<SearchNavGraph>(navArgs = CommonMediaScreenNavArgs::class)
+@InternalDestination<SettingsNavGraph>(navArgs = CommonMediaScreenNavArgs::class)
 @Composable
 internal fun CommonMediaScreen(
     navigator: NavigatorMediaScreen,
-    navArgs: MediaScreenNavArgs
+    navArgs: CommonMediaScreenNavArgs
 ) {
     MediaScreen(
         navigator = navigator,

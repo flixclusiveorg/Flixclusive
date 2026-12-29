@@ -98,15 +98,16 @@ internal class MediaLinksBottomSheetViewModel @Inject constructor(
      * exist. */
     val providerLinks = combine(
         userSessionDataStore.currentUserId.filterNotNull(),
+        _uiState.map { it.metadata.id }.distinctUntilChanged(),
         _uiState.map { it.episode }.distinctUntilChanged()
-    ) { userId, episode -> userId to episode }
+    ) { userId, mediaId, episode -> Triple(userId, mediaId, episode) }
         // If it's a show, wait until we have the episode to load the links
-        .dropWhile { args.media.isShow && it.second == null }
-        .flatMapLatest { (userId, episode) ->
+        .dropWhile { args.media.isShow && it.third == null }
+        .flatMapLatest { (userId, mediaId, episode) ->
             mediaLinksRepository
                 .observeLinks(
                     ownerId = userId,
-                    mediaId = args.media.id,
+                    mediaId = mediaId,
                     episodeNumber = episode?.number,
                     seasonNumber = episode?.season,
                 ).mapLatest { data ->
@@ -319,7 +320,7 @@ internal class MediaLinksBottomSheetViewModel @Inject constructor(
                 val userId = userSessionDataStore.currentUserId.filterNotNull().first()
                 mediaLinksRepository.deleteLinks(
                     ownerId = userId,
-                    mediaId = args.media.id,
+                    mediaId = _uiState.value.metadata.id,
                     episodeNumber = args.episode?.number,
                     seasonNumber = args.episode?.season,
                 )

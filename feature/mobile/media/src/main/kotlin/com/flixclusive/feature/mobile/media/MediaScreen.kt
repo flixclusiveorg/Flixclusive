@@ -111,6 +111,17 @@ fun MediaScreen(
     val episodeDownloadStatuses by viewModel.episodeDownloadStatuses.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    var hasRequestedSeason by rememberSaveable(navArgs.media.id, navArgs.media.providerId, navArgs.initialSeason) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(viewModel, navArgs.initialSeason) {
+        val season = navArgs.initialSeason ?: return@LaunchedEffect
+        if (hasRequestedSeason) return@LaunchedEffect
+
+        viewModel.onSeasonRequested(season)
+        hasRequestedSeason = true
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.trackerError.collect {
