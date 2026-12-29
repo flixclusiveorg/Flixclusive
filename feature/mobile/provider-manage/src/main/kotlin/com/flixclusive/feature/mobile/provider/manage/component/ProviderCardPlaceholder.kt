@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.flixclusive.core.presentation.common.extensions.shimmerEffect
 import com.flixclusive.core.presentation.common.theme.Elevations
 import com.flixclusive.core.presentation.mobile.components.Placeholder
 import com.flixclusive.core.presentation.mobile.theme.FlixclusiveTheme
@@ -30,7 +29,6 @@ internal fun ProviderCardPlaceholder(modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .shimmerEffect()
             .background(
                 color = MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp),
                 shape = CardDefaults.shape,
